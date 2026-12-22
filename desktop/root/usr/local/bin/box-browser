@@ -1,0 +1,54 @@
+#!/bin/bash
+set -eu
+. /etc/cage-region
+H=/config
+for dir in /etc/opt/chrome/policies/managed /etc/chromium/policies/managed; do
+    mkdir -p "$dir"
+    rm -f "$dir/claudebox-extensions.json"
+    jq -n --arg langs "$languages" '
+        {
+            ForcedLanguages: ($langs | split(",")),
+            SyncTypesListDisabled: ["preferences"],
+            WebRtcIPHandling: "disable_non_proxied_udp",
+            AudioCaptureAllowed: false,
+            VideoCaptureAllowed: false,
+            QuicAllowed: false,
+            DnsOverHttpsMode: "off",
+            ExtensionInstallForcelist: ["fcoeoabgfenejglbffodgkkbkcdhcgfn;https://clients2.google.com/service/update2/crx"]
+        }' >"$dir/managed_policies.json"
+    if [ -e /etc/cage-no-claude ]; then
+        jq 'del(.ExtensionInstallForcelist)' "$dir/managed_policies.json" > "$dir/policy.tmp"
+        mv "$dir/policy.tmp" "$dir/managed_policies.json"
+    fi
+done
+
+# Set existing profiles before Chromium starts. New profiles inherit managed languages.
+for browser in google-chrome chromium; do
+    for prefs in "$H/.config/$browser"/*/Preferences; do
+        [ -f "$prefs" ] || continue
+        tmp=$(mktemp "$prefs.XXXXXX")
+        if jq --arg langs "$languages" '
+            .intl.accept_languages = $langs | .intl.selected_languages = $langs |
+            .spellcheck.dictionaries = (if $langs | startswith("en-") then ["en-US"] else [] end) |
+            del(.account_values.intl, .account_values.translate_recent_target,
+                .account_values.translate_recent_targets, .translate_blocked_languages,
+                .translate_recent_target)' "$prefs" >"$tmp"; then
+            chown 1000:1000 "$tmp"
+            mv "$tmp" "$prefs"
+        else
+            rm -f "$tmp"
+            exit 1
+        fi
+    done
+done
+
+mkdir -p "$H/.config/xfce4"
+helpers="$H/.config/xfce4/helpers.rc"
+touch "$helpers"
+sed -i '/^WebBrowser=/d' "$helpers"
+echo 'WebBrowser=cage-browser' >>"$helpers"
+chown abc:abc "$H/.config/xfce4" "$helpers"
+for type in text/html application/xhtml+xml x-scheme-handler/http x-scheme-handler/https; do
+    s6-setuidgid abc env HOME="$H" XDG_CONFIG_HOME="$H/.config" XDG_DATA_HOME="$H/.local/share" \
+        xdg-mime default cage-browser.desktop "$type"
+done

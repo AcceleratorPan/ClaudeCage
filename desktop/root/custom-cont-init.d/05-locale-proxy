@@ -1,0 +1,15 @@
+#!/usr/bin/with-contenv bash
+set -eu
+. /etc/cage-region
+# Webtop sets LANGUAGE to a single locale during init.
+export LANGUAGE="$locale_language"
+printf '%s' "$LANGUAGE" >/run/s6/container_environment/LANGUAGE
+ln -snf "/usr/share/zoneinfo/$TZ" /etc/localtime
+echo "$TZ" >/etc/timezone
+grep -E '^(LANG|LANGUAGE|LC_[A-Z_]+)=' /etc/default/locale >/etc/environment
+printf 'TZ=%s\nGTK_IM_MODULE=%s\n' "$TZ" "$GTK_IM_MODULE" >>/etc/environment
+if [ "$engine" != none ]; then
+    printf 'QT_IM_MODULE=fcitx\nXMODIFIERS=@im=fcitx\n' >>/etc/environment
+fi
+sed 's/^/export /' /etc/environment >/etc/profile.d/99-locale.sh
+rm -f /etc/profile.d/99-claudebox-env.sh /etc/apt/apt.conf.d/99proxy

@@ -1,0 +1,5 @@
+#!/usr/bin/with-contenv bash
+set -eu
+dpr="${GDK_SCALE:-2}"
+case "$dpr" in ''|*[!0-9.]*) dpr=2 ;; esac
+sed -i -E "s#/\\*dpr\\*/[0-9.]+/\\*/dpr\\*/#/*dpr*/${dpr}/*/dpr*/#" /usr/share/selkies/web/index.html

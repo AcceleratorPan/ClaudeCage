@@ -1,0 +1,11 @@
+{
+  "outbounds": [
+    {
+      "type": "socks",
+      "tag": "upstream-proxy",
+      "server": "host.docker.internal",
+      "server_port": 7890,
+      "version": "5"
+    }
+  ]
+}
