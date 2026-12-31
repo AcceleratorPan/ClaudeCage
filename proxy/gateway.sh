@@ -27,10 +27,12 @@ if [ "$1" = relay ]; then
 fi
 
 # The shared namespace has only loopback and tun0. Only sing-box can mark sockets.
-nft -f - <<'RULES'
+nft -f - <<RULES
 table ip cage {
     chain output {
         type filter hook output priority filter; policy accept;
+        # Only the host-facing Unix socket proxy can open desktop connections.
+        oifname "lo" tcp dport { 3000, 3001, 3002 } meta skuid != $(id -u haproxy) reject with tcp reset
         ip daddr 127.0.0.1 tcp dport 1080 meta mark != 1080 drop
     }
 }
@@ -42,6 +44,7 @@ if [ "$SSH_PORT" != 0 ]; then
     socat TCP4-LISTEN:2222,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/links/ssh &
 fi
 # Older instances can keep credentials, never their routing rules or DNS overrides.
+umask 077
 jq --slurpfile src /upstream.json '
     .outbounds[0] += ($src[0].outbounds[0] | {username, password} | with_entries(select(.value != null)))
 ' /gateway.json >/run/gateway.json

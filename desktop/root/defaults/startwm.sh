@@ -26,6 +26,7 @@ for p in "${parts[@]}"; do
   clean="${clean:+$clean:}$p"
 done
 export PATH="$clean"
+export SHELL=/usr/local/bin/box-shell
 
 . /etc/profile.d/99-locale.sh
 exec bash /defaults/startwm.base.sh "$@"

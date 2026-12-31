@@ -35,7 +35,7 @@ RUN set -eux; \
         ca-certificates curl gnupg sudo openssh-client jq procps iproute2 \
         fonts-liberation fonts-noto-color-emoji xdg-utils x11-xkb-utils openssl \
         gnome-keyring libsecret-1-0 libsecret-tools dbus-x11 xfce4-terminal \
-        python3 xclip xdotool
+        python3 xclip xdotool acl
 
 RUN set -eux; \
     retry() { n=0; until "$@"; do n=$((n+1)); [ "$n" -ge 3 ] && return 1; sleep 2; done; }; \
@@ -72,7 +72,10 @@ RUN test -f /defaults/startwm.sh && mv /defaults/startwm.sh /defaults/startwm.ba
 
 COPY root/ /
 RUN find /custom-cont-init.d /usr/local/bin /defaults/startwm.sh -type f \
-        -exec sed -i 's/\r$//' {} + -exec chmod 755 {} +
+        -exec sed -i 's/\r$//' {} + -exec chmod 755 {} + \
+    && useradd -u 1100 -U -M -d /config/.terminal -s /bin/bash terminal \
+    && usermod -G users -s /usr/local/bin/box-shell abc \
+    && echo /usr/local/bin/box-shell >> /etc/shells
 
 # Keep browser scaling consistent across displays.
 RUN perl -0pi -e 'BEGIN { local $/; open my $f, "<", "/usr/local/share/dpr-snippet.html" or die; $s = <$f> } s#<head>#<head>$s#' /usr/share/selkies/web/index.html \

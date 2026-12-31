@@ -1,12 +1,12 @@
 #!/bin/bash
 # 一键升级 Claude 全家桶：Claude Desktop、Claude Code CLI、Chrome 及 Claude 浏览器插件策略、Claude Duet
-# 只在用户主动触发时运行：桌面上的 "Update Claude" 图标、宿主机的 update 脚本，或在终端运行 box-update（--quiet 不输出过程）。
+# 从桌面上的 "Update Claude" 图标或宿主机的 update 脚本运行。
 set -uo pipefail
 if [ -e /etc/cage-no-claude ]; then echo "Claude integration is disabled."; exit 0; fi
 QUIET=0; [ "${1:-}" = "--quiet" ] && QUIET=1
 log() { [ "$QUIET" = 1 ] || echo "[update] $*"; }
 
-if [ "$(id -u)" != 0 ]; then exec sudo -E "$0" "$@"; fi
+if [ "$(id -u)" != 0 ]; then exec sudo -n "$0" "$@"; fi
 
 EXT_ID="fcoeoabgfenejglbffodgkkbkcdhcgfn"
 # 1) 升级 Claude Desktop、Chrome（以及未来若官方 apt 源新增的 claude-duet 包）
@@ -39,19 +39,20 @@ fi
 after_desktop="$(dpkg-query -W -f='${Version}' claude-desktop 2>/dev/null || echo '未安装')"
 apt-get clean
 
-# 2) 升级 Claude Code CLI（用户态装在 /config/.local/bin/claude）
-before_cli="$(su -s /bin/bash abc -c 'export PATH="/config/.local/bin:$PATH"; claude --version 2>/dev/null' || echo '未安装')"
+# 2) 和交互终端一样，以 terminal 身份运行安装和更新。
+cli() { runuser -u terminal -- /usr/local/bin/box-shell -c "$1"; }
+before_cli="$(cli 'claude --version 2>/dev/null' || echo '未安装')"
 log "正在检查 Claude Code CLI 更新..."
-if [ -x /config/.local/bin/claude ]; then
+if [ -x /config/.terminal/.local/bin/claude ]; then
   if [ "$QUIET" = 1 ]; then
-    su -s /bin/bash abc -c 'export HOME=/config PATH="/config/.local/bin:$PATH"; /config/.local/bin/claude update' >/dev/null 2>&1 || true
+    cli 'claude update' >/dev/null 2>&1 || true
   else
-    su -s /bin/bash abc -c 'export HOME=/config PATH="/config/.local/bin:$PATH"; /config/.local/bin/claude update' || log "Claude Code CLI 检查更新时出现提示（可忽略）"
+    cli 'claude update' || log "Claude Code CLI 检查更新时出现提示（可忽略）"
   fi
 else
-  su -s /bin/bash abc -c 'export HOME=/config PATH="/config/.local/bin:$PATH"; curl -fsSL https://claude.ai/install.sh | bash' || log "Claude Code CLI 安装失败"
+  cli 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash' || log "Claude Code CLI 安装失败"
 fi
-after_cli="$(su -s /bin/bash abc -c 'export PATH="/config/.local/bin:$PATH"; claude --version 2>/dev/null' || echo '未安装')"
+after_cli="$(cli 'claude --version 2>/dev/null' || echo '未安装')"
 
 # 3) 托管策略由启动脚本按地区写入，更新时不改正在使用的浏览器配置
 ext_ver="$(jq -r '.version' /config/.config/google-chrome/Default/Extensions/"$EXT_ID"/*/manifest.json 2>/dev/null | sort -V | tail -n1 || true)"

@@ -1,6 +1,6 @@
 # goldcage —— 隔离的 Claude 桌面工作环境
 # Linux 桌面 + Claude 桌面版 + Claude Code + Chrome，在本机浏览器里打开使用。
-# sudo 免密开放；容器没有 SYS_ADMIN / NET_ADMIN 能力，sudo 也卸不掉伪造的机器信息。
+# 图形会话和普通终端分属两个账号，只有 net 能管理网络。
 #
 # 多开：同一份 compose.yaml 可以起多套，每套用自己的 env 文件和 compose 项目名，例如
 #   docker compose -p goldcage-work --env-file instances/work/.env up -d
@@ -10,7 +10,7 @@
 name: goldcage
 
 x-bridge: &bridge
-  image: goldcage-bridge:2
+  image: goldcage-bridge:3
   init: true
   environment:
     SSH_PORT: ${HOST_SSH_PORT:-0}
@@ -76,7 +76,11 @@ services:
     environment:
       PUID: "1000"
       PGID: "1000"
-      SELKIES_ENABLE_CLIPBOARD: "false"
+      # Only the desktop may publish clipboard changes. Host text uses /text/insert.
+      SELKIES_ENABLE_CLIPBOARD: "out"
+      SELKIES_CLIPBOARD_SEAMLESS: "true|locked"
+      SELKIES_CLIPBOARD_RECEIVE: "true|locked"
+      SELKIES_CLIPBOARD_SEND: "false|locked"
       SELKIES_UI_SIDEBAR_SHOW_CLIPBOARD: "false"
       SELKIES_COMMAND_ENABLED: "false"
       SELKIES_ALLOWED_ORIGINS: "http://127.0.0.1:${DESKTOP_PORT:-3000},http://localhost:${DESKTOP_PORT:-3000}"

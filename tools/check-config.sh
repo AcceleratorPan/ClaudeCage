@@ -8,11 +8,14 @@ for region in los_angeles new_york singapore tokyo seoul; do
     jq -e --arg name "$region" '
       .services as $s |
       .name == "goldcage" and
-      $s.relay.image == "goldcage-bridge:2" and
+      $s.relay.image == "goldcage-bridge:3" and
       $s.net.network_mode == "none" and
       $s.net.sysctls["net.ipv6.conf.all.disable_ipv6"] == "1" and
       $s.desktop.network_mode == "service:net" and
-      $s.desktop.environment.SELKIES_ENABLE_CLIPBOARD == "false" and
+      $s.desktop.environment.SELKIES_ENABLE_CLIPBOARD == "out" and
+      $s.desktop.environment.SELKIES_CLIPBOARD_SEAMLESS == "true|locked" and
+      $s.desktop.environment.SELKIES_CLIPBOARD_RECEIVE == "true|locked" and
+      $s.desktop.environment.SELKIES_CLIPBOARD_SEND == "false|locked" and
       $s.desktop.environment.SELKIES_COMMAND_ENABLED == "false" and
       ($s.desktop.cap_drop | index("NET_RAW") != null) and
       $s.relay.ports[0].host_ip == "127.0.0.1" and

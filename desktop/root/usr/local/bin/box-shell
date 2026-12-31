@@ -1,0 +1,12 @@
+#!/bin/bash
+set -eu
+if [ "$(id -un)" = abc ]; then
+  exec sudo -n -u terminal -- /usr/local/bin/box-shell "$@"
+fi
+
+home=/config/.terminal
+if [ "$PWD" = /config ] || [ ! -x "$PWD" ]; then cd "$home"; fi
+exec env -i HOME="$home" USER=terminal LOGNAME=terminal SHELL=/bin/bash \
+  TERM="${TERM:-xterm-256color}" LANG=en_US.UTF-8 LANGUAGE=en_US:en \
+  PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
+  /usr/bin/setpriv --no-new-privs /bin/bash "$@"

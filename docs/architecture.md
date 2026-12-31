@@ -76,7 +76,8 @@
 ## 5. 权限层
 
 - desktop 不是特权容器，没有挂载 `docker.sock`，也没有直通任何设备。
-- 容器里 sudo 不用密码，但即使是 root，也只有 Docker 默认的 14 项能力：没有 `SYS_ADMIN`、`NET_ADMIN`、`SYS_TIME`、`SYS_PTRACE`、`SYS_MODULE`。所以 root 也卸载不了 DMI 覆盖层，改不了路由和系统时钟。
+- XFCE 与终端窗口属于图形账号 `abc`。默认 shell 和 Claude Code 由 `box-shell` 切换到 `terminal`，清除显示、会话总线等环境变量，并开启 `no_new_privs`。该账号没有 sudo 权限，不能读取图形会话授权文件。项目目录 `Workspace` 使用文件 ACL 共享。
+- 图形账号的 sudo 仅允许启动隔离 shell 和执行固定的更新脚本。桌面容器没有 `SYS_ADMIN`、`NET_ADMIN` 或 `NET_RAW`。代理配置不挂入桌面，含凭据的 `/run/gateway.json` 仅限网关内的 root 读取。
 - 使用 Docker 默认的 seccomp 规则。
 - 内存上限由 `MEM_LIMIT` 控制（建议设为 Docker 虚拟机内存减 2 GB），`/dev/shm` 为 2 GB。
 
@@ -89,14 +90,14 @@
   - 结果是窗口无论放在哪块屏上，远程分辨率都一样，界面大小一致；普通屏上画面按 2 倍分辨率渲染再缩小显示。实测：像素密度 1 和 2 的浏览器请求的分辨率相同。
 - 端口：Selkies 在容器里监听 3000（HTTP）和 3001（HTTPS），只有 3000 经 `relay` 容器发布到宿主机的 `127.0.0.1`。
 - 访问地址：网页客户端解码画面要用浏览器的 WebCodecs，它只在"安全上下文"里可用。所以用 HTTP 访问时，只能用 `http://127.0.0.1:3000` 或 `http://localhost:3000`；换成局域网 IP 或其他主机名，页面会提示需要 HTTPS。
-- 桌面串流使用 WebSocket，关闭 Selkies 命令通道和剪贴板同步。默认无需登录。
+- 桌面串流使用 WebSocket，关闭 Selkies 命令通道。剪贴板设为单向输出。默认无需登录。
 
 ### 跨机文本通道
 
-`net` 中的 HAProxy 在原有 Unix 套接字上区分桌面流量和两个文本请求。桌面流量仍交给 Selkies。文本请求交给 `desktop` 内仅监听回环地址的 `box-text`，无需发布新端口。
+`net` 中的 HAProxy 复用现有 Unix 套接字。它将 `/text/insert` 转发给桌面回环地址上的 `box-text`，其余流量交给 Selkies。网关用 nftables 限制本地到 3000、3001、3002 端口的连接，仅放行 HAProxy 的用户 ID。
 
-- 主机送入文字时，网页只处理用户触发的原生粘贴事件。`/text/insert` 根据焦点窗口的进程号，将 UTF-8 文本通过 Linux 抽象 Unix 套接字交给 keysync。输入法只在获得焦点时接收文本，直接提交给应用，不写入 X11 的 CLIPBOARD 或 PRIMARY。
-- 用户主动向主机复制时，`/text/copy` 只读取桌面 CLIPBOARD 的文本，网页再将文字写入主机剪贴板。传输不经工作目录，响应禁止缓存。快捷键见[跨机复制粘贴](../README.md#跨机复制粘贴)。
+- 主机送入文字时，网页在用户点击按钮后只接受一次原生粘贴事件。`box-text` 根据焦点窗口的进程号连接 keysync。两端通过 Linux 的 `SCM_CREDENTIALS` 核对账号，发送前再核对目标进程号。文字直接提交给应用，不写入 X11 的 CLIPBOARD 或 PRIMARY。
+- 反向复用 Selkies 的 `out` 模式。桌面复制时，网页把内容写入主机剪贴板，无需额外的复制接口。操作见[跨机复制粘贴](../README.md#跨机复制粘贴)。
 
 ## 7. 输入链路与 keysync
 
@@ -111,7 +112,7 @@
 | 应用 | 安装方式 | 说明 |
 |---|---|---|
 | Claude 桌面版 | 官方 apt 源，构建时校验签名指纹 | 启动参数 `--password-store=gnome-libsecret`，登录令牌存在空密码的 GNOME 钥匙环里（自启动时解锁） |
-| Claude Code | 首次启动时，用官方脚本以普通用户身份装进 `/config/.local` | 装在数据卷里，可以自己更新；桌面图标"Claude Code (Chrome)"会带 `--chrome` 启动 |
+| Claude Code | 首次启动时，以 `terminal` 身份装进 `/config/.terminal/.local` | 启动器使用隔离终端，不自动连接 Chrome |
 | Google Chrome | 官方 apt 源（arm64 没有官方包时退回 Chromium） | 托管策略强制安装 Claude in Chrome 插件；启动参数 `--password-store=basic` |
 | Claude Duet | Chrome `--app` 方式打开 `https://claude.ai/duet` | 只是一个启动器 |
 
@@ -121,7 +122,7 @@
 
 默认不开启。开启方法见 README 的"可选进阶"一节。
 
-- **建立**：`box-hostrun-setup --host-user <宿主机用户名>` 在容器里生成 SSH 密钥（存在 `/config/.ssh`），用户把公钥加进宿主机的 `~/.ssh/authorized_keys`。再运行一次，`setup-host.sh` 会在宿主机上做这些事：
+- 在普通终端运行 `box-hostrun-setup --host-user <宿主机用户名>` 会在 `~/.ssh` 生成 SSH 密钥。把公钥加入宿主机的 `~/.ssh/authorized_keys` 后再次运行，`setup-host.sh` 会在宿主机上完成以下操作。
   - 安装 tmux；
   - 在 `~/.zshenv` 里设置 PATH，不复制其他导出变量；
   - 建好任务日志目录；
@@ -136,7 +137,7 @@ goldcage 防的是：Claude 和它打开的网页通过常见途径读到宿主�
 
 1. **hostrun 权限**。启用 SSH 并授权密钥后，容器可用宿主机用户的权限读文件和联网。新密钥示例禁用端口转发，仍允许执行命令。共享目录的文件及路径也可能包含个人信息。
 2. **本机桌面访问**。端口仅绑定回环地址，本机程序仍能访问。可设置 `CUSTOM_USER` 和 `PASSWORD` 开启认证。
-3. **浏览器沙箱是关着的**（`--no-sandbox`）。网页漏洞可以直接在容器里执行代码，容器里 sudo 又不用密码。要恢复沙箱，需要一个允许 user namespace 的 seccomp 配置。
+3. **浏览器沙箱是关着的**（`--no-sandbox`）。浏览器和 Claude 桌面版使用图形账号，可以访问桌面剪贴板。普通终端的权限隔离不覆盖这些程序。
 4. **中文输入丢字只在测试台里验证过。** keysync 在测试台（Google Chrome）里已经做到 0 丢字，Claude 桌面版（Electron）上的效果要靠日常使用确认，见第 7 节。
 5. **网络切换**。上游不可用时新连接失败，恢复后可重连。外部代理的 DIRECT 分流、代理保持在线的切网和 SSH 远程执行超出网关的控制范围。
 6. **底座镜像没有固定版本**（`debian-xfce` 标签会变）。每次构建可能拿到新的 Selkies 和底座，行为可能随之变化。

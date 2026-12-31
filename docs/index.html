@@ -242,12 +242,12 @@ const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"
 
 const apps=[
  ["Claude 桌面版","官方 Linux 桌面端，支持 arm64 和 amd64；Code 标签页可以直接用本地模式。"],
- ["Claude Code","原生命令行版，装在数据卷里自己更新；桌面图标一键带 --chrome 启动。"],
+ ["Claude Code","默认终端和命令行版使用独立账号，不能访问图形会话或代理凭据。"],
  ["Chrome 与 Claude in Chrome","托管策略自动安装官方插件，锁定英文界面，禁止同步偏好设置。"],
  ["Claude Duet","桌面上的独立网页应用入口。"],
- ["一键升级","桌面图标 Update Claude 或终端里的 box-update，同时检查桌面版、命令行版、Chrome 和插件。"],
+ ["一键升级","使用桌面图标 Update Claude 或主机的 update 脚本，可更新桌面版、命令行版、Chrome 和插件。"],
  ["多语言输入","各地区默认使用英文键盘。东京、首尔和新加坡还可切换日语、韩语和拼音输入法。"],
- ["跨机复制粘贴","按需传递纯文本。主机文字直接送入桌面输入框，桌面剪贴板保留原内容。"],
+ ["跨机复制粘贴","桌面复制后可直接在主机粘贴。从主机送入文字时，点右侧粘贴按钮再粘贴，桌面剪贴板保持原样。"],
  ["一机多开","双击 new-instance 新建一套：独立的端口、数据卷和身份，可以各登录一个账号，各走各的代理端口。"]
 ];
 document.getElementById("apps").innerHTML=apps.map(([t,d])=>`<div class="app"><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join("");
@@ -264,7 +264,7 @@ const steps=[
  ["复制配置模板","在项目目录里生成本机配置。这两个文件已被 .gitignore 排除，不会被提交。","cp .env.example .env\ncp proxy/sing-box.json.example proxy/sing-box.json"],
  ["填上代理端口","把 proxy/sing-box.json 里 outbounds 的 server_port，和 .env 里 PROXY_URL 的端口，分别设置为运行时 SOCKS5 端口和构建时 HTTP 端口。",'"server": "host.docker.internal",\n"server_port": 7890'],
  ["建数据卷，构建并启动","先在 .env 里给 BOX_HOSTNAME 填一个像真实电脑的名字（双击 Cage 启动.command 会自动生成）。数据卷名与 .env 的 DATA_VOLUME 一致，只需建一次。","docker volume create desktop_config\ndocker compose build\ndocker compose up -d"],
- ["打开桌面","用 Chrome 或 Edge 打开，登录 Claude 桌面版、Claude Code 和 Chrome 即可。在桌面终端里运行 box-check 做一次自检。","http://127.0.0.1:3000"]
+ ["打开桌面","用 Chrome 或 Edge 打开，按需登录 Claude 桌面版、Claude Code 和 Chrome。可通过主机的 check 脚本检查权限和网络。","http://127.0.0.1:3000"]
 ];
 document.getElementById("steps").innerHTML=steps.map(([t,d,c])=>`<li><div><h3>${esc(t)}</h3><p>${esc(d)}</p><div class="code"><pre><code>${esc(c)}</code></pre><button type="button">复制</button></div></div></li>`).join("");
 

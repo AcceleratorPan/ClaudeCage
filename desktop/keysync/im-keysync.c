@@ -35,6 +35,7 @@
  * Use: GTK_IM_MODULE=keysync (the module registers under that id).
  * Debug: KEYSYNC_LOG=/path/file appends one line per key event the module sees.
  */
+#define _GNU_SOURCE
 #include <gtk/gtk.h>
 #include <gtk/gtkimmodule.h>
 #include <gdk/gdkx.h>
@@ -299,10 +300,21 @@ insert_text (gint fd, GIOCondition condition, gpointer data)
 {
   KeysyncContext *self = KEYSYNC_CONTEXT (data);
   struct sockaddr_un from;
-  socklen_t len = sizeof from;
   const size_t limit = 128 * 1024;
   g_autofree gchar *text = g_malloc (limit + 1);
-  ssize_t n = recvfrom (fd, text, limit, MSG_TRUNC, (struct sockaddr *) &from, &len);
+  struct iovec iov = { text, limit };
+  union { struct cmsghdr align; char bytes[CMSG_SPACE (sizeof (struct ucred))]; } control;
+  struct msghdr msg = {
+    .msg_name = &from, .msg_namelen = sizeof from, .msg_iov = &iov, .msg_iovlen = 1,
+    .msg_control = control.bytes, .msg_controllen = sizeof control.bytes
+  };
+  ssize_t n = recvmsg (fd, &msg, MSG_TRUNC);
+  struct cmsghdr *c = CMSG_FIRSTHDR (&msg);
+  /* Abstract sockets have no file permissions. Check the kernel-supplied sender on every packet. */
+  if (n < 0 || !c || c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_CREDENTIALS ||
+      ((struct ucred *) CMSG_DATA (c))->uid != geteuid ())
+    return G_SOURCE_CONTINUE;
+  socklen_t len = msg.msg_namelen;
   if (n == 0)
     sendto (fd, "1", 1, 0, (struct sockaddr *) &from, len);
   else if (n > 0 && n <= limit && g_utf8_validate (text, n, NULL))
@@ -333,7 +345,9 @@ keysync_focus_in (GtkIMContext *context)
   self->input_fd = socket (AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   if (self->input_fd < 0)
     return;
-  if (bind (self->input_fd, (struct sockaddr *) &addr, offsetof (struct sockaddr_un, sun_path) + 1 + n) == 0)
+  int passcred = 1;
+  if (setsockopt (self->input_fd, SOL_SOCKET, SO_PASSCRED, &passcred, sizeof passcred) == 0 &&
+      bind (self->input_fd, (struct sockaddr *) &addr, offsetof (struct sockaddr_un, sun_path) + 1 + n) == 0)
     self->input_watch = g_unix_fd_add (self->input_fd, G_IO_IN, insert_text, self);
   else
     close (self->input_fd);
