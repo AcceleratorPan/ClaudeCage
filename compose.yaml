@@ -1,16 +1,16 @@
-# ClaudeCage —— 隔离的 Claude 桌面工作环境
+# goldcage —— 隔离的 Claude 桌面工作环境
 # Linux 桌面 + Claude 桌面版 + Claude Code + Chrome，在本机浏览器里打开使用。
 # sudo 免密开放；容器没有 SYS_ADMIN / NET_ADMIN 能力，sudo 也卸不掉伪造的机器信息。
 #
 # 多开：同一份 compose.yaml 可以起多套，每套用自己的 env 文件和 compose 项目名，例如
-#   docker compose -p claudecage-work --env-file instances/work/.env up -d
+#   docker compose -p goldcage-work --env-file instances/work/.env up -d
 # 每套的端口（DESKTOP_PORT）、数据卷（DATA_VOLUME）、主机名（BOX_HOSTNAME）、代理配置（SINGBOX_CONFIG）各不相同。
 # mac/new-instance.command 会自动生成这些配置。
 
-name: claudecage
+name: goldcage
 
 x-bridge: &bridge
-  image: claudecage-bridge:1
+  image: goldcage-bridge:2
   init: true
   environment:
     SSH_PORT: ${HOST_SSH_PORT:-0}
@@ -66,7 +66,7 @@ services:
         https_proxy: ${PROXY_URL:-}
         NO_PROXY: localhost,127.0.0.1,::1
         no_proxy: localhost,127.0.0.1,::1
-    image: ${DESKTOP_IMAGE:-claudecage-desktop:${BOX_REGION:-los_angeles}}
+    image: ${DESKTOP_IMAGE:-goldcage-desktop:${BOX_REGION:-los_angeles}}
     network_mode: "service:net"
     depends_on:
       net:
@@ -77,6 +77,7 @@ services:
       PUID: "1000"
       PGID: "1000"
       SELKIES_ENABLE_CLIPBOARD: "false"
+      SELKIES_UI_SIDEBAR_SHOW_CLIPBOARD: "false"
       SELKIES_COMMAND_ENABLED: "false"
       SELKIES_ALLOWED_ORIGINS: "http://127.0.0.1:${DESKTOP_PORT:-3000},http://localhost:${DESKTOP_PORT:-3000}"
       SELKIES_MODE: "websockets"

@@ -1,4 +1,4 @@
-﻿# ClaudeCage Windows 控制脚本（由 start.bat / config.bat 调用）
+﻿# goldcage Windows 控制脚本（由 start.bat / config.bat 调用）
 #   -Action start  ：已在运行就直接打开窗口；否则启动（第一次运行、或保存的目录在这台电脑上不存在时询问目录）
 #   -Action config ：重新设置目录，然后重启
 #   -Action rebuild：拉取最新的基础镜像并重建桌面镜像，然后重启（由 rebuild.bat 调用）
@@ -76,7 +76,7 @@ function Ask-Dir([string]$Key, [string]$Desc, [string]$Default, [bool]$AllowEmpt
             return
         }
         if ($ans -notmatch '^[A-Za-z]:/.+') {
-            Write-Host "  ✗ 请输入完整路径，例如 D:/claudecage/data（不能直接用盘符根目录）" -ForegroundColor Yellow
+            Write-Host "  ✗ 请输入完整路径，例如 D:/goldcage/data（不能直接用盘符根目录）" -ForegroundColor Yellow
             continue
         }
         $user = $env:USERNAME
@@ -177,7 +177,7 @@ function Open-Desktop([string]$url) {
     } else { Start-Process $url }
 }
 
-# 桌面图标「ClaudeCage」：第一次启动成功后放一个，双击直接用浏览器的独立窗口打开桌面网页
+# 桌面图标「goldcage」：第一次启动成功后放一个，双击直接用浏览器的独立窗口打开桌面网页
 # （Docker Desktop 开机自启、容器常驻后台，所以不经过脚本）。项目搬家、端口或浏览器变了会自动更新；
 # 用户自己删掉后不再放回（.env 里记 DESKTOP_SHORTCUT=1）
 function Update-DesktopShortcut([string]$url) {
@@ -186,7 +186,7 @@ function Update-DesktopShortcut([string]$url) {
         if (-not $browser) { return }
         $desk = [Environment]::GetFolderPath('Desktop')
         if (-not $desk) { return }
-        $lnk = Join-Path $desk 'ClaudeCage.lnk'
+        $lnk = Join-Path $desk 'goldcage.lnk'
         $arguments = "--app=$url --start-maximized"
         $iconLoc = "$browser,0"
         $ws = New-Object -ComObject WScript.Shell
@@ -202,10 +202,10 @@ function Update-DesktopShortcut([string]$url) {
         $s.Arguments = $arguments
         $s.WorkingDirectory = Split-Path -Parent $browser
         $s.IconLocation = $iconLoc
-        $s.Description = '打开 ClaudeCage 隔离桌面'
+        $s.Description = '打开 goldcage 隔离桌面'
         $s.Save()
         Set-EnvValue 'DESKTOP_SHORTCUT' '1'
-        if ($isNew) { Write-Host "已在桌面放了「ClaudeCage」图标，以后双击它就能直接打开。" -ForegroundColor Green }
+        if ($isNew) { Write-Host "已在桌面放了「goldcage」图标，以后双击它就能直接打开。" -ForegroundColor Green }
     } catch { }
 }
 
@@ -253,8 +253,8 @@ function Start-Box {
     Ensure-Identity
     # 平时直接用本机已有的镜像启动，不检查更新（更新镜像请双击 windows\rebuild.bat）；只有第一次没有镜像时才构建
     $region = Get-EnvValue 'BOX_REGION'; if (-not $region) { $region = 'los_angeles' }
-    $img = Get-EnvValue 'DESKTOP_IMAGE'; if (-not $img) { $img = "claudecage-desktop:$region" }
-    docker image inspect $img claudecage-bridge:1 *> $null
+    $img = Get-EnvValue 'DESKTOP_IMAGE'; if (-not $img) { $img = "goldcage-desktop:$region" }
+    docker image inspect $img goldcage-bridge:2 *> $null
     if ($LASTEXITCODE -ne 0) {
         Write-Host "第一次运行要下载并构建桌面镜像（约 6 GB），通常需要 10–30 分钟，请不要关闭这个窗口。" -ForegroundColor Yellow
         docker compose build
@@ -266,9 +266,13 @@ function Start-Box {
     docker run --rm --network none --entrypoint test $img -d /sys/devices/virtual/dmi/id *> $null
     if ($LASTEXITCODE -eq 0) { Copy-Item (Join-Path $Root 'compose.dmi.yaml') (Join-Path $Root 'compose.override.yaml') -Force }
 
-    # 项目改名前（ClaudeBox）的旧容器属于 compose 项目 claudebox：先移除，否则会抢同一个端口（数据卷保留）
-    $legacy = docker ps -aq --filter label=com.docker.compose.project=claudebox
-    if ($legacy) { docker compose -p claudebox down *> $null }
+    # 保留旧容器和数据卷，先释放桌面端口
+    foreach ($project in @('claudecage', 'claudebox')) {
+        if (docker ps -q --filter "label=com.docker.compose.project=$project") {
+            docker compose -p $project stop
+            if ($LASTEXITCODE -ne 0) { Fail "无法停止旧实例 $project" }
+        }
+    }
 
     docker compose port net 3000 *> $null
     if ($LASTEXITCODE -eq 0) { docker compose down }
@@ -287,7 +291,7 @@ function Start-Box {
         }
     }
     Open-Desktop $url
-    Write-Host "ClaudeCage 已启动：$url" -ForegroundColor Green
+    Write-Host "goldcage 已启动：$url" -ForegroundColor Green
     Update-DesktopShortcut $url
     Start-Sleep -Seconds 5
 }
@@ -363,7 +367,7 @@ if ($Action -eq 'config') {
     Setup-Dirs $true
     Write-Host ""
     Write-Host "提示：数据目录改了以后，之前的登录状态不会自动搬过去，需要重新登录（或者自己把旧目录里的文件拷过去）。"
-    $yn = Read-Host "现在重启 ClaudeCage 让新目录生效？(Y/n)"
+    $yn = Read-Host "现在重启 goldcage 让新目录生效？(Y/n)"
     if ($yn -match '^[nN]') { exit 0 }
     docker compose down *> $null
 }

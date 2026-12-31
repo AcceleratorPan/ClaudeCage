@@ -1,4 +1,4 @@
-# ClaudeCage 桌面镜像：Debian + XFCE 桌面（Selkies 串流，浏览器访问）
+# goldcage 桌面镜像：Debian + XFCE 桌面（Selkies 串流，浏览器访问）
 # 预装：Claude 桌面版（官方 apt 源）、Google Chrome（arm64 无官方包时退回 Chromium）、
 #       地区字体和输入法、gnome-keyring（保存 Claude 登录状态）、ssh 客户端、keysync 输入法模块
 ARG BASE_IMAGE=lscr.io/linuxserver/webtop:debian-xfce
@@ -23,7 +23,7 @@ LABEL org.opencontainers.image.title="Desktop" \
 ARG WITH_CLAUDE=1
 ARG CLAUDE_KEY_FPR=31DDDE24DDFAB679F42D7BD2BAA929FF1A7ECACE
 
-ENV GTK_IM_MODULE=keysync
+ENV GTK_IM_MODULE=keysync LANG=en_US.UTF-8 LANGUAGE=en_US:en
 
 RUN set -eux; \
     sed -i '/^deb-src/d;s|http://deb.debian.org/|https://deb.debian.org/|g' /etc/apt/sources.list; \
@@ -34,7 +34,8 @@ RUN set -eux; \
         tzdata locales \
         ca-certificates curl gnupg sudo openssh-client jq procps iproute2 \
         fonts-liberation fonts-noto-color-emoji xdg-utils x11-xkb-utils openssl \
-        gnome-keyring libsecret-1-0 libsecret-tools dbus-x11 xfce4-terminal
+        gnome-keyring libsecret-1-0 libsecret-tools dbus-x11 xfce4-terminal \
+        python3 xclip xdotool
 
 RUN set -eux; \
     retry() { n=0; until "$@"; do n=$((n+1)); [ "$n" -ge 3 ] && return 1; sleep 2; done; }; \
@@ -91,23 +92,7 @@ RUN set -eu; \
         echo '{"external_crx":"/usr/local/share/no-webrtc.crx","external_version":"1.0"}' > "$dir/$id.json"; \
     done
 
-FROM common AS tokyo
-ENV TZ=Asia/Tokyo LANG=en_US.UTF-8 LANGUAGE=en_US:en GTK_IM_MODULE=fcitx \
-    LC_TIME=ja_JP.UTF-8 LC_MONETARY=ja_JP.UTF-8 LC_MEASUREMENT=ja_JP.UTF-8 LC_PAPER=ja_JP.UTF-8 \
-    LC_ADDRESS=ja_JP.UTF-8 LC_TELEPHONE=ja_JP.UTF-8
-RUN box-region en-US,en,ja-JP,ja mozc us "Carlito" fonts-crosextra-carlito fonts-crosextra-caladea fonts-ipafont-gothic fcitx5-mozc
-
-FROM common AS seoul
-ENV TZ=Asia/Seoul LANG=ko_KR.UTF-8 LC_ALL=ko_KR.UTF-8 LANGUAGE=ko_KR:ko GTK_IM_MODULE=fcitx
-RUN box-region ko-KR,ko hangul us "NanumGothic" fonts-nanum fcitx5-hangul
-
-FROM common AS singapore
-ENV TZ=Asia/Singapore LANG=en_SG.UTF-8 LC_ALL=en_SG.UTF-8 LANGUAGE=en_SG:en:zh_SG GTK_IM_MODULE=fcitx
-RUN box-region en-SG,en,zh-SG pinyin us "Liberation Sans" fonts-noto-cjk fcitx5-pinyin
-
-FROM common AS us
-# keysync 输入法模块：装进 GTK 3 模块目录并登记；ENV GTK_IM_MODULE=keysync 让所有 GTK 程序
-# （Chrome、Claude 桌面版、终端）使用它。它不是中文输入法，也不起任何进程。
+# All regions use the GTK text input path. Regional engines still handle normal typing.
 COPY --from=keysync /src/im-keysync.so /tmp/im-keysync.so
 RUN set -eux; \
     dir="$(ls -d /usr/lib/*/gtk-3.0/3.0.0/immodules | head -n1)"; \
@@ -115,10 +100,23 @@ RUN set -eux; \
     "$(ls /usr/lib/*/libgtk-3-0*/gtk-query-immodules-3.0 | head -n1)" --update-cache; \
     grep -q '"keysync"' "$dir/../immodules.cache"
 
-FROM us AS new_york
-ENV TZ=America/New_York LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 LANGUAGE=en_US:en
+FROM common AS tokyo
+ENV TZ=Asia/Tokyo LC_MONETARY=ja_JP.UTF-8 LC_MEASUREMENT=ja_JP.UTF-8 LC_PAPER=ja_JP.UTF-8 \
+    LC_ADDRESS=ja_JP.UTF-8 LC_TELEPHONE=ja_JP.UTF-8
+RUN box-region en-US,en,ja-JP,ja mozc us "Carlito" fonts-crosextra-carlito fonts-crosextra-caladea fonts-ipafont-gothic fcitx5-mozc
+
+FROM common AS seoul
+ENV TZ=Asia/Seoul LC_MONETARY=ko_KR.UTF-8 LC_MEASUREMENT=ko_KR.UTF-8 LC_PAPER=ko_KR.UTF-8
+RUN box-region en-US,en,ko-KR,ko hangul us "NanumGothic" fonts-nanum fcitx5-hangul
+
+FROM common AS singapore
+ENV TZ=Asia/Singapore LC_MONETARY=en_SG.UTF-8 LC_MEASUREMENT=en_SG.UTF-8 LC_PAPER=en_SG.UTF-8
+RUN box-region en-US,en,en-SG,zh-SG pinyin us "Liberation Sans" fonts-noto-cjk fcitx5-pinyin
+
+FROM common AS new_york
+ENV TZ=America/New_York
 RUN box-region en-US,en none us "Liberation Sans"
 
-FROM us AS los_angeles
-ENV TZ=America/Los_Angeles LANG=en_US.UTF-8 LC_ALL=en_US.UTF-8 LANGUAGE=en_US:en
+FROM common AS los_angeles
+ENV TZ=America/Los_Angeles
 RUN box-region en-US,en none us "Liberation Sans"

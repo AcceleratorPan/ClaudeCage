@@ -1,12 +1,12 @@
 #!/bin/bash
 set -eu
-export CAGE_HOME="${CAGE_HOME:-$HOME/.local/share/claudecage}"
+export CAGE_HOME="${CAGE_HOME:-$HOME/.local/share/goldcage}"
 export LIMA_HOME="$CAGE_HOME/vms"
 lima="$CAGE_HOME/bin/limactl"
 if [ "$("$lima" list cage --format '{{.Status}}')" != Running ]; then
   "$lima" start --tty=false cage
 fi
-"$lima" shell --workdir "${CAGE_VM_DIR:-/opt/claudecage}" cage -- sudo docker compose up -d --no-build --pull never
+"$lima" shell --workdir "${CAGE_VM_DIR:-/opt/goldcage}" cage -- sudo docker compose up -d --no-build --pull never
 "$(dirname "$0")/workspace-sync.sh" start
 url="http://127.0.0.1:${DESKTOP_PORT:-3000}/"
 for ((i=0; i<60; i++)); do

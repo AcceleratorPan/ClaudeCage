@@ -3,6 +3,11 @@
 # 先清掉只给容器初始化和 Selkies 用的环境变量，再交给底座原来的启动脚本（构建时改名为 startwm.base.sh）。
 # 这样桌面里的程序（包括 Claude）看到的是一个普通桌面的环境，而不是容器的配置参数。
 
+# This helper inherits the display's Xauthority, never the host clipboard.
+if [ -n "$SELKIES_ALLOWED_ORIGINS" ]; then
+  /usr/local/bin/box-text "$SELKIES_ALLOWED_ORIGINS" &
+fi
+
 for v in $(compgen -e); do
   case "$v" in
     # 会话需要：Selkies 的会话总线和输入转发（LD_PRELOAD）

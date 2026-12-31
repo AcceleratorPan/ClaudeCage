@@ -2,11 +2,11 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<title>ClaudeCage</title>
-<meta name="claude:search" content="ClaudeCage 项目主页：一个在 Docker 里运行、预装 Claude 桌面版、Claude Code 和 Chrome 的隔离 Linux 桌面。页面介绍它装了什么、各层怎么隔离、可选的 hostrun 宿主机通道、快速部署步骤和已知限制。酒红底色配黄铜金，头图是关在金丝鸟笼里的橙发角色。类似开源软件的落地页。">
+<title>goldcage</title>
+<meta name="claude:search" content="goldcage 项目主页：一个在 Docker 里运行、预装 Claude 桌面版、Claude Code 和 Chrome 的隔离 Linux 桌面。页面介绍它装了什么、各层怎么隔离、可选的 hostrun 宿主机通道、快速部署步骤和已知限制。酒红底色配黄铜金，头图是关在金丝鸟笼里的橙发角色。类似开源软件的落地页。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="description" content="在 Docker 里运行的隔离 Linux 桌面，预装 Claude 桌面版、Claude Code 和 Chrome；全部流量经宿主机代理，代理断开即断网。源码公开，非商用许可。">
-<meta property="og:title" content="ClaudeCage">
+<meta property="og:title" content="goldcage">
 <meta property="og:description" content="在 Docker 里运行的隔离 Linux 桌面，预装 Claude 桌面版、Claude Code 和 Chrome；全部流量经宿主机代理，代理断开即断网。">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -120,7 +120,7 @@ footer h3{font-size:16px;margin-bottom:6px}
 <body>
 
 <nav>
- <a class="brand" href="#top">ClaudeCage</a>
+ <a class="brand" href="#top">goldcage</a>
  <div class="links">
   <a class="opt" href="#inside">笼子里有什么</a>
   <a class="opt" href="#isolation">怎么隔离</a>
@@ -132,7 +132,7 @@ footer h3{font-size:16px;margin-bottom:6px}
 <header class="hero band" id="top">
  <div class="wrap" style="width:100%">
   <div class="copy">
-   <h1>ClaudeCage</h1>
+   <h1>goldcage</h1>
    <p class="sub">在本机浏览器中使用隔离的 Linux 桌面</p>
    <p class="lead">在 Docker 里运行的隔离 Linux 桌面。Claude 桌面版、Claude Code 和 Chrome 都住在笼子里：时区、语言、网络出口固定不变，全部流量经宿主机代理出去，代理一断就断网。你在浏览器里打开 <code>127.0.0.1:3000</code> 就能使用。</p>
    <div class="cta">
@@ -146,7 +146,7 @@ footer h3{font-size:16px;margin-bottom:6px}
  <div class="wrap">
   <div class="fig"><b>1</b><span>个出口：只走宿主机代理，没有直连兜底</span></div>
   <div class="fig"><b>14</b><span>项能力：容器里 root 的全部权限，没有 NET_ADMIN、SYS_ADMIN</span></div>
-  <div class="fig"><b>0</b><span>个输入法进程，Chrome 锁定英文界面</span></div>
+  <div class="fig"><b>5</b><span>个地区均默认英文界面和美式键盘</span></div>
   <div class="fig"><b>5.7 GB</b><span>桌面镜像，CPU 和内存按需占用</span></div>
  </div>
 </section>
@@ -217,7 +217,7 @@ footer h3{font-size:16px;margin-bottom:6px}
 <section class="limits band" id="limits">
  <div class="wrap">
   <h2>已知限制</h2>
-  <p class="lead">ClaudeCage 防的是 Claude 和它打开的网页通过常见途径读到你电脑的硬件、网络和地区特征。它不是防御恶意代码的沙箱。</p>
+  <p class="lead">goldcage 防的是 Claude 和它打开的网页通过常见途径读到你电脑的硬件、网络和地区特征。它不是防御恶意代码的沙箱。</p>
   <div class="lim" id="lim"></div>
   <p class="more"><a href="architecture.md">完整的技术架构与安全模型 →</a></p>
  </div>
@@ -227,11 +227,11 @@ footer h3{font-size:16px;margin-bottom:6px}
  <div class="wrap">
   <div>
    <h3>许可</h3>
-   <p>ClaudeCage 的代码、脚本和文档采用 <a href="../LICENSE">PolyForm Noncommercial 1.0.0</a>：可以免费用于个人、学习、研究和非营利用途，禁止商用。</p>
+   <p>goldcage 的代码、脚本和文档采用 <a href="../LICENSE">PolyForm Noncommercial 1.0.0</a>：可以免费用于个人、学习、研究和非营利用途，禁止商用。</p>
   </div>
   <div>
    <h3>声明</h3>
-   <p>ClaudeCage 是社区项目，与 Anthropic 和 Google 无关。Claude 是 Anthropic 的商标，Chrome 是 Google 的商标。镜像里的第三方软件各自遵循其许可证和服务条款。</p>
+   <p>goldcage 是社区项目，与 Anthropic 和 Google 无关。Claude 是 Anthropic 的商标，Chrome 是 Google 的商标。镜像里的第三方软件各自遵循其许可证和服务条款。</p>
   </div>
  </div>
 </footer>
@@ -246,14 +246,15 @@ const apps=[
  ["Chrome 与 Claude in Chrome","托管策略自动安装官方插件，锁定英文界面，禁止同步偏好设置。"],
  ["Claude Duet","桌面上的独立网页应用入口。"],
  ["一键升级","桌面图标 Update Claude 或终端里的 box-update，同时检查桌面版、命令行版、Chrome 和插件。"],
- ["中文输入","中文用你电脑上的输入法打；内置 keysync 模块，减少远程桌面的错字和丢字。"],
+ ["多语言输入","各地区默认使用英文键盘。东京、首尔和新加坡还可切换日语、韩语和拼音输入法。"],
+ ["跨机复制粘贴","按需传递纯文本。主机文字直接送入桌面输入框，桌面剪贴板保留原内容。"],
  ["一机多开","双击 new-instance 新建一套：独立的端口、数据卷和身份，可以各登录一个账号，各走各的代理端口。"]
 ];
 document.getElementById("apps").innerHTML=apps.map(([t,d])=>`<div class="app"><h3>${esc(t)}</h3><p>${esc(d)}</p></div>`).join("");
 
 const layers=[
  ["网络",["全部流量走 sing-box TUN，再经宿主机 SOCKS5 代理出去","DNS 被劫持到经代理的 DoH，只查 IPv4","没有直连出口，代理一断就断网","Chrome 的 WebRTC 受策略与本地扩展限制"]],
- ["环境",["从五个地区方案中选择时区和语言","Chrome 按地区设置语言顺序","每台随机生成主机名、硬件身份和 machine-id，像真实商用电脑","桌面程序看不到容器配置的环境变量","看不到 Wi‑Fi、蓝牙和真机 DMI"]],
+ ["环境",["从五个地区方案中选择时区和地区格式","系统和浏览器均首选英文","每台随机生成主机名、硬件身份和 machine-id，像真实商用电脑","桌面程序看不到容器配置的环境变量","看不到 Wi‑Fi、蓝牙和真机 DMI"]],
  ["权限",["不是特权容器，不挂 docker.sock","桌面不授予 NET_ADMIN、NET_RAW 或 SYS_ADMIN","改不了路由、系统时钟，卸不掉伪造的硬件信息"]],
  ["数据",["登录状态、Chrome 资料、Claude Code 存在 external 数据卷","docker compose down -v 也删不掉","rebuild 脚本重建前自动备份，失败自动回滚"]]
 ];

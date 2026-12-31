@@ -1,5 +1,5 @@
 #!/bin/bash
-# 双击修改用户数据目录，改完会自动重启这套 ClaudeCage
+# 双击修改用户数据目录，改完会自动重启这套 goldcage
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=lib-instance.sh
 . mac/lib-instance.sh

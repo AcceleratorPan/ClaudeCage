@@ -1,18 +1,18 @@
-# ClaudeCage
+# goldcage
 
 在 macOS 或 Windows 上运行独立的 Debian / Xfce 桌面，通过本机浏览器访问。桌面使用独立的数据卷保存文件和浏览器资料，外部 TCP 连接通过指定的 SOCKS5 代理转发。
 
 默认构建包含 Claude Desktop、Claude Code 和浏览器集成。**只需要 Linux 桌面和浏览器时，请在首次构建前把 `.env` 中的 `WITH_CLAUDE` 设为 `0`。** 默认值 `1` 会在安装期间访问 Claude 的下载服务。
 
-[快速开始](#快速开始) · [配置](#配置) · [数据与备份](#数据与备份) · [独立运行脚本](#独立运行脚本) · [技术架构](docs/architecture.md)
+[快速开始](#快速开始) · [跨机复制粘贴](#跨机复制粘贴) · [配置](#配置) · [数据与备份](#数据与备份) · [独立运行脚本](#独立运行脚本) · [技术架构](docs/architecture.md)
 
 ## 快速开始
 
 准备 Docker Desktop、支持 Compose v2 的 Docker CLI 和桌面浏览器。建议为 Docker 分配至少 8 GiB 内存。使用启动向导时，准备一个同时支持 SOCKS5 和 HTTP 的混合代理端口。两个协议分开提供时，按下文手动配置。
 
 ```sh
-git clone https://github.com/AcceleratorPan/ClaudeCage.git
-cd ClaudeCage
+git clone https://github.com/AcceleratorPan/ClaudeCage.git goldcage
+cd goldcage
 ```
 
 | 操作 | macOS | Windows |
@@ -30,6 +30,18 @@ chmod +x ./*.command mac/*.command mac/*.sh
 ```
 
 关闭浏览器标签页后，桌面仍在运行。重新访问本机地址即可继续使用。停止脚本会保留已保存的数据。Docker Desktop 模式下，脚本只停止本项目的容器，其他 Docker 项目不受影响。
+
+## 跨机复制粘贴
+
+普通复制和粘贴只使用桌面自己的剪贴板。先在浏览器里打开本机桌面，再按以下方式传递纯文本。
+
+| 方向 | 操作 |
+| --- | --- |
+| Mac → 桌面 | 在 Mac 复制文字，点进桌面里的输入框，按 **⌘ + Shift + V**。 |
+| macOS 或 Windows → 桌面 | 在输入框按 **Ctrl + Alt + V**，看到提示后按 **⌘ + V** 或 **Ctrl + V**。按 Esc 取消。Mac 上 Alt 是 Option。 |
+| 桌面 → 主机 | 先在桌面内复制文字，再按 **Ctrl + Alt + C**，然后在主机上正常粘贴。 |
+
+主机文字经输入法直接送到焦点输入框，不写入桌面剪贴板。反向操作只读取当次桌面剪贴板的纯文本。两边都没有后台同步。目标应用能看到送入的文字。单次上限 128 KiB，适用于 Chrome、GTK 3 等支持该输入法的应用。文件请通过工作目录传递。
 
 ## 配置
 
@@ -66,11 +78,11 @@ chmod 600 .env proxy/sing-box.json
 | --- | --- | --- | --- | --- |
 | `los_angeles` | America/Los_Angeles | 美式英语 | 美式键盘 | 美制 |
 | `new_york` | America/New_York | 美式英语 | 美式键盘 | 美制 |
-| `singapore` | Asia/Singapore | 新加坡英语 | 美式键盘、拼音 | 公制 |
+| `singapore` | Asia/Singapore | 美式英语，浏览器保留新加坡英语和中文 | 美式键盘、拼音 | 公制 |
 | `tokyo` | Asia/Tokyo | 美式英语，浏览器保留日语 | 美式键盘、Mozc、日文键盘 | 公制 |
-| `seoul` | Asia/Seoul | 韩语 | 美式键盘、Hangul | 公制 |
+| `seoul` | Asia/Seoul | 美式英语，浏览器保留韩语 | 美式键盘、Hangul | 公制 |
 
-东京配置采用日元和 A4 纸张，使用 Carlito、Caladea 和 IPA Gothic 字体。Fcitx5 运行时可用 Ctrl + 空格切换输入法。修改 `BOX_REGION` 或 `WITH_CLAUDE` 后需重建镜像。若要保留旧配置的浏览器资料，请先备份或换用独立数据卷。
+所有地区的系统、桌面和浏览器都优先使用英文，启动时使用美式英文键盘。在东京、首尔和新加坡，按 **Ctrl + 空格** 可切换英文和当地输入法。时区、货币、度量和纸张按地区设置。修改 `BOX_REGION` 或 `WITH_CLAUDE` 后需重建镜像。
 
 ### 手动运行 Compose
 
@@ -94,14 +106,14 @@ docker compose ps
 
 ## 独立运行脚本
 
-仓库根目录的两个 `.command` 文件在仓库内调用 `mac/start.command` 和 `mac/stop.command`。如果单独复制到桌面，它们会在 `CAGE_HOME` 下查找独立部署，默认目录为 `~/.local/share/claudecage`。
+仓库根目录的两个 `.command` 文件在仓库内调用 `mac/start.command` 和 `mac/stop.command`。如果单独复制到桌面，它们会在 `CAGE_HOME` 下查找独立部署，默认目录为 `~/.local/share/goldcage`。
 
 **独立模式适用于已部署好的 Lima 环境。** 两个入口不负责安装 Lima、创建虚拟机或下载镜像。仅复制入口文件无法完成首次部署。
 
 | 组件 | 独立模式约定 |
 | --- | --- |
 | Mac 本地 | `$CAGE_HOME/bin/limactl`、`$CAGE_HOME/vms/cage` 和 `$CAGE_HOME/mac/` 下的独立脚本 |
-| 虚拟机内 | 在 `CAGE_VM_DIR` 指定的目录内运行 Compose，默认 `/opt/claudecage`。需已有镜像和数据卷 |
+| 虚拟机内 | 在 `CAGE_VM_DIR` 指定的目录内运行 Compose，默认 `/opt/goldcage`。需已有镜像和数据卷 |
 | 桌面入口 | `DESKTOP_PORT` 与虚拟机发布到本机的端口保持一致。设置 `NO_BROWSER=1` 可跳过打开浏览器 |
 | 可选文件同步 | 默认关闭。通过 Mac 进程环境变量 `CAGE_WORKSPACE` 指定本地目录，并使 `DATA_VOLUME` 与虚拟机实际卷名一致 |
 
@@ -128,4 +140,4 @@ bash tools/check-config.sh
 
 第一条检查两个 macOS 入口的脚本分发，第二条使用 Docker Compose 和 jq 检查五套地区配置及网络规则。两项检查都不会启动 Claude。
 
-本项目使用 [PolyForm Noncommercial 1.0.0](LICENSE)，仅限许可允许的非商业用途。第三方组件各自遵循其许可。ClaudeCage 与 Anthropic、Google 无隶属关系。
+本项目使用 [PolyForm Noncommercial 1.0.0](LICENSE)，仅限许可允许的非商业用途。第三方组件各自遵循其许可。goldcage 与 Anthropic、Google 无隶属关系。

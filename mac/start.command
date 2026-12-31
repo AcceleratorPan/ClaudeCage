@@ -1,5 +1,5 @@
 #!/bin/bash
-# 双击启动 ClaudeCage（Mac）。有多套实例时会让你选择启动哪一套，或全部启动。
+# 双击启动 goldcage（Mac）。有多套实例时会让你选择启动哪一套，或全部启动。
 # 也可以在终端里指定：mac/start.command work      （NO_BROWSER=1 时不自动打开浏览器）
 cd "$(dirname "$0")/.." || exit 1
 # shellcheck source=lib-instance.sh

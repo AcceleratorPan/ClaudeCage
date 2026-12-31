@@ -1,6 +1,6 @@
 # 输入丢字复现工具
 
-在 ClaudeCage 桌面容器的终端里运行（需要容器里的 Selkies、Xvfb、Chrome）。
+在 goldcage 桌面容器的终端里运行（需要容器里的 Selkies、Xvfb、Chrome）。
 排查经过和结论见 [docs/input-drop.md](../../docs/input-drop.md)。
 
 ## 隔离测试台
@@ -26,6 +26,7 @@ KEYSYNC=0 ./lab.sh start    # 测试 Chrome 不用 keysync（修复前，用来�
 | `ime.py 80 300 1` | Mac 拼音输入法的完整过程：拼音字母逐个上屏 → 退格删掉 → 提交汉字 |
 | `order.py` | 提交与退格、字母交错时的顺序是否正确 |
 | `xdt.py 0 5 12` | 对照：`xdotool type` 绑定后立刻按键（间隔为 0 时必然丢字） |
+| `text.py` | 通过独立通道送入多语言文本，检查测试桌面剪贴板不变且没有发送回车键 |
 
 ## 模拟应用卡顿
 

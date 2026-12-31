@@ -1,0 +1,82 @@
+#!/usr/bin/python3
+"""One explicit text transfer at a time, on the desktop's loopback interface."""
+import socket
+import struct
+import subprocess
+import sys
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+# shortcut: one Unix datagram per commit, use a stream for larger transfers.
+LIMIT = 128 * 1024
+
+
+def insert(pid, text):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as client:
+        client.settimeout(2)
+        # Check the focused process owns the endpoint before sending any host text.
+        client.setsockopt(socket.SOL_SOCKET, socket.SO_PASSCRED, 1)
+        client.connect(f"\0goldcage-text-{pid}")
+        client.send(b"")
+        _, credentials, *_ = client.recvmsg(1, socket.CMSG_SPACE(12))
+        if not any(level == socket.SOL_SOCKET and kind == socket.SCM_CREDENTIALS
+                   and struct.unpack_from("i", value)[0] == pid
+                   for level, kind, value in credentials):
+            return False
+        client.send(text)
+        return client.recv(2) == b"ok"
+
+
+class Transfer(BaseHTTPRequestHandler):
+    timeout = 5
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, status, data=b""):
+        self.send_response(status)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_POST(self):
+        origin = self.headers.get("Origin")
+        if (origin not in ORIGINS or origin != "http://" + self.headers.get("Host", "")
+                or self.headers.get("Sec-Fetch-Site") != "same-origin"
+                or self.headers.get("X-Text-Transfer") != "1"):
+            return self.reply(403)
+        try:
+            if self.path == "/text/copy":
+                text = subprocess.check_output(
+                    ["xclip", "-selection", "clipboard", "-out", "-target", "UTF8_STRING"],
+                    stderr=subprocess.DEVNULL, timeout=2
+                )
+            elif self.path == "/text/insert":
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= LIMIT:
+                    return self.reply(413 if size > LIMIT else 400)
+                text = self.rfile.read(size)
+                if len(text) != size:
+                    return self.reply(400)
+            else:
+                return self.reply(404)
+            if len(text) > LIMIT:
+                return self.reply(413)
+            if not text or b"\0" in text:
+                return self.reply(422)
+            text.decode("utf-8")
+            if self.path == "/text/copy":
+                return self.reply(200, text)
+            pid = subprocess.check_output(["xdotool", "getactivewindow", "getwindowpid"], timeout=2)
+            self.reply(204 if insert(int(pid), text) else 409)
+        except ValueError:
+            self.reply(400)
+        except (OSError, subprocess.SubprocessError):
+            self.reply(409)
+
+
+if __name__ == "__main__":
+    ORIGINS = sys.argv[1].split(",")
+    HTTPServer(("127.0.0.1", 3002), Transfer).serve_forever()

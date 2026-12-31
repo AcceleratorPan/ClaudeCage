@@ -35,7 +35,7 @@ table ip cage {
     }
 }
 RULES
-socat UNIX-LISTEN:/links/desktop,unlink-early,fork TCP4:127.0.0.1:3000 &
+haproxy -f /desktop.cfg &
 socat TCP4-LISTEN:1080,bind=127.0.0.1,reuseaddr,fork UNIX-CONNECT:/links/proxy &
 if [ "$SSH_PORT" != 0 ]; then
     port "$SSH_PORT"

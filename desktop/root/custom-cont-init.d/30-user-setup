@@ -85,6 +85,10 @@ if [ "$engine" != none ]; then
   # Keep generated input profiles separate from personal fcitx settings.
   conf="$H/.config/region-$engine"
   mkdir -p "$conf/fcitx5"
+  # English is the inactive layout. DefaultIM is the engine activated by Ctrl+Space.
+  if [ -f "$conf/fcitx5/config" ]; then
+    sed -i 's/^ActiveByDefault=.*/ActiveByDefault=False/' "$conf/fcitx5/config"
+  fi
   cat >"$conf/fcitx5/profile" <<EOF
 [Groups/0]
 Name=Default

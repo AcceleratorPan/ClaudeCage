@@ -11,7 +11,7 @@ if [ "$engine" != none ]; then
     rm -rf /var/lib/apt/lists/*
 fi
 printf '%s UTF-8\n' "$LANG" >/etc/locale.gen
-if [ "$TZ" = Asia/Tokyo ]; then echo "ja_JP.UTF-8 UTF-8" >>/etc/locale.gen; fi
+if [ -n "${LC_MONETARY:-}" ]; then printf '%s UTF-8\n' "$LC_MONETARY" >>/etc/locale.gen; fi
 if [ "$TZ" = Asia/Singapore ]; then echo "zh_SG.UTF-8 UTF-8" >>/etc/locale.gen; fi
 locale-gen
 mapfile -t categories < <(env | grep '^LC_')

@@ -1,5 +1,5 @@
 #!/bin/bash
-# box-hostrun-setup：在 ClaudeCage Docker 容器内一键对接宿主机（基于 claude-vm-hostrun）。
+# box-hostrun-setup：在 goldcage Docker 容器内一键对接宿主机（基于 claude-vm-hostrun）。
 # 用法：
 #   box-hostrun-setup --host-user <宿主机用户名> [--map /workspace/code=/path/to/code] [--keychain on|off]
 # 第一次运行会生成容器 SSH 密钥并打印公钥；将公钥加入宿主机 ~/.ssh/authorized_keys 后重跑一次即全部打通。

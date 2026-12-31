@@ -1,7 +1,7 @@
 /*
  * SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
  * Copyright and required attribution are in LICENSE.
- * Part of ClaudeCage. Free for noncommercial use only; see LICENSE in the repository root.
+ * Part of goldcage. Free for noncommercial use only; see LICENSE in the repository root.
  *
  * keysync — a GTK 3 input-method module that stops remote-desktop text from being lost.
  *
@@ -21,7 +21,7 @@
  *   characters fail again and again.
  *
  * What it does
- *   It wraps GTK's default "simple" context. On a key press without Ctrl/Alt/Super it asks the
+ *   It wraps GTK's simple or Fcitx context. On a key press without Ctrl/Alt/Super it asks the
  *   X server, in one round trip, what the keycode maps to now.
  *   - A spare keycode bound to one Unicode character: the module holds the character back and
  *     commits it after the key is released and Chrome has finished with the release (an idle
@@ -30,7 +30,7 @@
  *     them anyway.
  *   - Any other keycode the server binds to a printable character that differs from the keyval
  *     GDK computed: the module commits that character at once.
- *   Every other key goes to the simple context unchanged.
+ *   Every other key goes to the underlying context unchanged.
  *
  * Use: GTK_IM_MODULE=keysync (the module registers under that id).
  * Debug: KEYSYNC_LOG=/path/file appends one line per key event the module sees.
@@ -39,6 +39,10 @@
 #include <gtk/gtkimmodule.h>
 #include <gdk/gdkx.h>
 #include <X11/Xlib.h>
+#include <glib-unix.h>
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -51,6 +55,8 @@ typedef struct {
   guint flush_id;
   guint fallback_id;  /* 抬起事件没来时的兜底提交 */
   guint16 wait_kc;    /* 正在等它抬起的键码 */
+  int input_fd;
+  guint input_watch;
 } KeysyncContext;
 
 typedef struct {
@@ -59,6 +65,7 @@ typedef struct {
 
 static GType keysync_context_type = 0;
 static GObjectClass *parent_class = NULL;
+static _Thread_local gboolean selecting_fcitx;
 
 #define KEYSYNC_CONTEXT(o) ((KeysyncContext *) (o))
 
@@ -239,7 +246,7 @@ keysync_filter_keypress (GtkIMContext *context, GdkEventKey *event)
   return handled;
 }
 
-/* ---- everything else is forwarded to the simple context ---- */
+/* ---- GTK input context delegation ---- */
 
 static void
 keysync_set_client_window (GtkIMContext *context, GdkWindow *window)
@@ -254,14 +261,88 @@ keysync_get_preedit_string (GtkIMContext *context, gchar **str, PangoAttrList **
 }
 
 static void
+close_input (KeysyncContext *self)
+{
+  if (self->input_watch)
+    {
+      g_source_remove (self->input_watch);
+      self->input_watch = 0;
+      close (self->input_fd);
+    }
+}
+
+/* Use VTE's bracketed paste when available, without linking other GTK apps to VTE. */
+extern void vte_terminal_paste_text (gpointer, const char *) __attribute__((weak));
+
+static gboolean
+paste_terminal (const char *text)
+{
+  if (!vte_terminal_paste_text)
+    return FALSE;
+  g_autoptr(GList) windows = gtk_window_list_toplevels ();
+  for (GList *w = windows; w; w = w->next)
+    {
+      GtkWidget *focus = gtk_window_get_focus (w->data);
+      if (gtk_window_is_active (w->data) && focus &&
+          G_TYPE_CHECK_INSTANCE_TYPE (focus, g_type_from_name ("VteTerminal")))
+        {
+          vte_terminal_paste_text (focus, text);
+          return TRUE;
+        }
+    }
+  return FALSE;
+}
+
+/* Only the focused input context accepts a complete UTF-8 commit. Never own an X selection. */
+static gboolean
+insert_text (gint fd, GIOCondition condition, gpointer data)
+{
+  KeysyncContext *self = KEYSYNC_CONTEXT (data);
+  struct sockaddr_un from;
+  socklen_t len = sizeof from;
+  const size_t limit = 128 * 1024;
+  g_autofree gchar *text = g_malloc (limit + 1);
+  ssize_t n = recvfrom (fd, text, limit, MSG_TRUNC, (struct sockaddr *) &from, &len);
+  if (n == 0)
+    sendto (fd, "1", 1, 0, (struct sockaddr *) &from, len);
+  else if (n > 0 && n <= limit && g_utf8_validate (text, n, NULL))
+    {
+      text[n] = '\0';
+      g_object_ref (self);
+      flush_pending (self);
+      gtk_im_context_reset (self->slave);
+      if (!paste_terminal (text))
+        g_signal_emit_by_name (self, "commit", text);
+      if (self->input_watch)
+        sendto (fd, "ok", 2, 0, (struct sockaddr *) &from, len);
+      g_object_unref (self);
+    }
+  return G_SOURCE_CONTINUE;
+}
+
+static void
 keysync_focus_in (GtkIMContext *context)
 {
-  gtk_im_context_focus_in (KEYSYNC_CONTEXT (context)->slave);
+  KeysyncContext *self = KEYSYNC_CONTEXT (context);
+  struct sockaddr_un addr = { .sun_family = AF_UNIX };
+  int n = g_snprintf (addr.sun_path + 1, sizeof addr.sun_path - 1, "goldcage-text-%ld", (long) getpid ());
+
+  gtk_im_context_focus_in (self->slave);
+  if (self->input_watch)
+    return;
+  self->input_fd = socket (AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
+  if (self->input_fd < 0)
+    return;
+  if (bind (self->input_fd, (struct sockaddr *) &addr, offsetof (struct sockaddr_un, sun_path) + 1 + n) == 0)
+    self->input_watch = g_unix_fd_add (self->input_fd, G_IO_IN, insert_text, self);
+  else
+    close (self->input_fd);
 }
 
 static void
 keysync_focus_out (GtkIMContext *context)
 {
+  close_input (KEYSYNC_CONTEXT (context));
   if (KEYSYNC_CONTEXT (context)->wait_kc == 0)
     flush_pending (KEYSYNC_CONTEXT (context));   /* 交给原来有焦点的输入框（正在等临时键抬起时交给抬起事件安排） */
   gtk_im_context_focus_out (KEYSYNC_CONTEXT (context)->slave);
@@ -343,7 +424,18 @@ keysync_context_init (KeysyncContext *self)
   self->flush_id = 0;
   self->fallback_id = 0;
   self->wait_kc = 0;
-  self->slave = gtk_im_context_simple_new ();
+  if (g_strcmp0 (g_getenv ("XMODIFIERS"), "@im=fcitx") == 0)
+    {
+      self->slave = gtk_im_multicontext_new ();
+      /* GTK resets its default IM (us) before switching to the requested one. */
+      selecting_fcitx = TRUE;
+      gtk_im_multicontext_set_context_id (GTK_IM_MULTICONTEXT (self->slave), "fcitx");
+      selecting_fcitx = FALSE;
+      g_object_bind_property (self, "input-purpose", self->slave, "input-purpose", G_BINDING_SYNC_CREATE);
+      g_object_bind_property (self, "input-hints", self->slave, "input-hints", G_BINDING_SYNC_CREATE);
+    }
+  else
+    self->slave = gtk_im_context_simple_new ();
   g_signal_connect (self->slave, "commit", G_CALLBACK (on_commit), self);
   g_signal_connect (self->slave, "preedit-changed", G_CALLBACK (on_preedit_changed), self);
   g_signal_connect (self->slave, "preedit-start", G_CALLBACK (on_preedit_start), self);
@@ -356,6 +448,7 @@ static void
 keysync_finalize (GObject *object)
 {
   KeysyncContext *self = KEYSYNC_CONTEXT (object);
+  close_input (self);
   g_signal_handlers_disconnect_by_data (self->slave, self);
   g_object_unref (self->slave);
   g_string_free (self->pending, TRUE);
@@ -424,6 +517,8 @@ im_module_list (const GtkIMContextInfo ***contexts, int *n_contexts)
 G_MODULE_EXPORT GtkIMContext *
 im_module_create (const gchar *context_id)
 {
+  if (selecting_fcitx)
+    return gtk_im_context_simple_new ();
   if (strcmp (context_id, KEYSYNC_ID) == 0)
     return GTK_IM_CONTEXT (g_object_new (keysync_context_type, NULL));
   return NULL;

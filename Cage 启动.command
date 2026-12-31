@@ -4,5 +4,5 @@ dir="$(cd "$(dirname "$0")" && pwd)"
 if [ -x "$dir/mac/start.command" ]; then
   exec "$dir/mac/start.command" "$@"
 fi
-cd "${CAGE_HOME:-$HOME/.local/share/claudecage}/mac"
+cd "${CAGE_HOME:-$HOME/.local/share/goldcage}/mac"
 exec ./start-local.command "$@"

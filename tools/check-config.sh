@@ -7,24 +7,32 @@ for region in los_angeles new_york singapore tokyo seoul; do
   BOX_REGION=$region docker compose --env-file .env.example config --format json |
     jq -e --arg name "$region" '
       .services as $s |
+      .name == "goldcage" and
+      $s.relay.image == "goldcage-bridge:2" and
       $s.net.network_mode == "none" and
       $s.net.sysctls["net.ipv6.conf.all.disable_ipv6"] == "1" and
       $s.desktop.network_mode == "service:net" and
+      $s.desktop.environment.SELKIES_ENABLE_CLIPBOARD == "false" and
+      $s.desktop.environment.SELKIES_COMMAND_ENABLED == "false" and
       ($s.desktop.cap_drop | index("NET_RAW") != null) and
       $s.relay.ports[0].host_ip == "127.0.0.1" and
       $s.relay.environment.SSH_PORT == "0" and
       $s.desktop.build.target == $name and
-      $s.desktop.image == ("claudecage-desktop:" + $name)' >/dev/null
+      $s.desktop.image == ("goldcage-desktop:" + $name)' >/dev/null
   profile=$(sed -n "/ AS $region$/,/^$/p" desktop/Dockerfile)
-  if [ "$region" = tokyo ]; then
-    [[ "$profile" == *"LANGUAGE=en_US:en "* && "$profile" == *en-US,en,ja-JP,ja* && "$profile" == *"mozc us"* && "$profile" == *LC_MONETARY=ja_JP.UTF-8* ]]
-  fi
+  [[ "$profile" == *"RUN box-region en-US,en"* && "$profile" == *" us "* ]]
+  case "$region" in
+    tokyo) [[ "$profile" == *"ja-JP,ja mozc us"* && "$profile" == *LC_MONETARY=ja_JP.UTF-8* ]] ;;
+    seoul) [[ "$profile" == *"ko-KR,ko hangul us"* ]] ;;
+  esac
   if [ "$region" = singapore ]; then
     [[ "$profile" == *zh-SG* && "$profile" == *fcitx5-pinyin* ]]
   else
     [[ "$profile" != *zh-* && "$profile" != *fcitx5-pinyin* ]]
   fi
 done
+grep -q 'LANG=en_US.UTF-8 LANGUAGE=en_US:en' desktop/Dockerfile
+grep -q '^Name=keyboard-\$layout$' desktop/root/custom-cont-init.d/30-user-setup
 jq -e '
   (.outbounds | length) == 1 and .outbounds[0].type == "socks" and
   .route.final == .outbounds[0].tag and

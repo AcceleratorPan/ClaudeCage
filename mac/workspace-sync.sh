@@ -1,9 +1,9 @@
 #!/bin/bash
 set -eu
 [ -n "${CAGE_WORKSPACE:-}" ] || exit 0
-base="${CAGE_HOME:-$HOME/.local/share/claudecage}"
+base="${CAGE_HOME:-$HOME/.local/share/goldcage}"
 export UNISON="$base/sync"
-label=local.claudecage.workspace
+label=local.goldcage.workspace
 job="gui/$(id -u)/$label"
 sync_args=("$base/bin/unison" workspace -root "$CAGE_WORKSPACE" -sshcmd "$UNISON/workspace-server.sh" -clientHostName desktop -silent)
 case "$1" in

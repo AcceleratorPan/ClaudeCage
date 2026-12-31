@@ -2,8 +2,8 @@
 # 多开与每套独立身份（被 mac/*.command 调用：source mac/lib-instance.sh）。兼容 macOS 自带的 bash 3.2。
 #
 # 实例：
-#   default    项目根目录的 .env + proxy/sing-box.json，compose 项目名 claudecage
-#   <名字>     instances/<名字>/.env + instances/<名字>/sing-box.json，compose 项目名 claudecage-<名字>
+#   default    项目根目录的 .env + proxy/sing-box.json，compose 项目名 goldcage
+#   <名字>     instances/<名字>/.env + instances/<名字>/sing-box.json，compose 项目名 goldcage-<名字>
 # 每套有自己的端口、数据卷（登录状态彼此独立，可以登录不同账号）、主机名、硬件身份和上游代理配置。
 
 INSTANCES_DIR="instances"
@@ -21,8 +21,8 @@ instance_list() {
 # 切换到某个实例：设置 INSTANCE / ENV_FILE / PROJECT
 instance_use() {
   INSTANCE="$1"
-  if [ "$INSTANCE" = default ]; then ENV_FILE=".env"; PROJECT="claudecage"
-  else ENV_FILE="$INSTANCES_DIR/$INSTANCE/.env"; PROJECT="claudecage-$INSTANCE"; fi
+  if [ "$INSTANCE" = default ]; then ENV_FILE=".env"; PROJECT="goldcage"
+  else ENV_FILE="$INSTANCES_DIR/$INSTANCE/.env"; PROJECT="goldcage-$INSTANCE"; fi
   [ -f "$ENV_FILE" ] || { echo "找不到实例 $INSTANCE 的配置：$ENV_FILE"; return 1; }
 }
 
@@ -32,7 +32,7 @@ desktop_image() {
   local image region
   image="$(get_env DESKTOP_IMAGE)"
   region="$(get_env BOX_REGION)"
-  echo "${image:-claudecage-desktop:${region:-los_angeles}}"
+  echo "${image:-goldcage-desktop:${region:-los_angeles}}"
 }
 
 # Older projects published the UI port on net. Release it before relay starts.
@@ -226,14 +226,19 @@ apply_dmi_override() {
   fi
 }
 
-# 项目改名前（ClaudeBox）的默认实例，容器属于 compose 项目 claudebox。启动新项目前先移除旧容器，
-# 否则两套会抢同一个端口。数据卷是 external 的，不会被删除。
-legacy_running() { [ "$INSTANCE" = default ] && [ -n "$(docker ps -aq --filter label=com.docker.compose.project=claudebox 2>/dev/null)" ]; }
-legacy_down() {
-  if legacy_running; then
-    echo "  发现改名前的旧容器（项目 claudebox），先移除（数据卷保留）..."
-    docker compose -p claudebox --env-file "$ENV_FILE" down >/dev/null 2>&1 || true
+# 改名后先停止同一实例的旧容器，保留容器和数据卷。
+legacy_project() {
+  local old="claudecage${PROJECT#goldcage}"
+  if [ -n "$(docker ps -q --filter "label=com.docker.compose.project=$old")" ]; then
+    echo "$old"
+  elif [ "$INSTANCE" = default ] && [ -n "$(docker ps -q --filter label=com.docker.compose.project=claudebox)" ]; then
+    echo claudebox
   fi
+}
+stop_legacy() {
+  local old="$1"
+  [ -n "$old" ] || return 0
+  docker compose -p "$old" --env-file "$ENV_FILE" stop || fail "无法停止旧实例 $old"
 }
 
 # 用独立窗口打开桌面（NO_BROWSER=1 时不打开）
@@ -253,19 +258,19 @@ start_instance() {
   ensure_identity
   # 平时直接用本机已有的镜像启动，不检查更新（更新镜像请双击 mac/rebuild.command）；只有第一次没有镜像时才构建
   img="$(desktop_image)"
-  if ! docker image inspect "$img" claudecage-bridge:1 >/dev/null 2>&1; then
+  if ! docker image inspect "$img" goldcage-bridge:2 >/dev/null 2>&1; then
     echo "第一次运行要下载并构建桌面镜像（约 6 GB），通常需要 10–30 分钟，请不要关闭这个窗口。"
     dc build || fail "镜像构建失败，请根据上面的报错排查，或附上这段输出到项目 Issue 反馈"
   fi
   apply_dmi_override
   docker volume create "$(get_env DATA_VOLUME)" >/dev/null 2>&1 || true
-  legacy_down
+  stop_legacy "$(legacy_project)"
   migrate_gateway
   dc up -d || fail "启动失败，请根据上面的报错排查，或附上这段输出到项目 Issue 反馈"
   echo "等待桌面就绪..."
   t0=$SECONDS; told=0
   while [ $((SECONDS - t0)) -lt 300 ]; do
-    curl -s -o /dev/null -m 2 "http://127.0.0.1:$port" && break
+    curl -fs -o /dev/null -m 2 "http://127.0.0.1:$port" && break
     sleep 2
     if [ "$told" = 0 ] && [ $((SECONDS - t0)) -gt 30 ]; then
       echo "（新数据卷第一次启动时，要在桌面里装好 Claude Code，网络慢时需要几分钟）"; told=1
@@ -276,22 +281,22 @@ start_instance() {
 }
 
 # ---------- 桌面图标 ----------
-# 第一次启动成功后，在桌面放一个「ClaudeCage」小程序，双击直接用 Chrome 的独立窗口打开桌面网页
+# 第一次启动成功后，在桌面放一个「goldcage」小程序，双击直接用 Chrome 的独立窗口打开桌面网页
 # （Docker Desktop 开机自启、容器常驻后台，所以不经过脚本）。端口变了会自动更新；
 # 用户自己删掉后不再放回（默认实例的 .env 里记 DESKTOP_SHORTCUT=1）。
 # shellcheck disable=SC2016  # 生成的小程序里 $URL 要原样保留
 desktop_app_script() {
   printf '%s\n' '#!/bin/bash' \
-    '# ClaudeCage 桌面图标（由 mac/start.command 生成）：直接用独立窗口打开 ClaudeCage 桌面' \
+    '# goldcage 桌面图标（由 mac/start.command 生成）：直接用独立窗口打开 goldcage 桌面' \
     "URL='$1'" \
     'if [ -d "/Applications/Google Chrome.app" ]; then open -na "Google Chrome" --args "--app=$URL"' \
     'else open "$URL"; fi'
 }
 
 ensure_desktop_app() {
-  local app="$HOME/Desktop/ClaudeCage.app" exe port want saved="$ENV_FILE" isnew=1
+  local app="$HOME/Desktop/goldcage.app" exe port want saved="$ENV_FILE" isnew=1
   [ -d "$HOME/Desktop" ] || return 0
-  exe="$app/Contents/MacOS/ClaudeCage"
+  exe="$app/Contents/MacOS/goldcage"
   ENV_FILE=.env
   port="$(get_env DESKTOP_PORT)"
   want="$(desktop_app_script "http://127.0.0.1:${port:-3000}")"
@@ -308,10 +313,10 @@ ensure_desktop_app() {
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-  <key>CFBundleName</key><string>ClaudeCage</string>
-  <key>CFBundleDisplayName</key><string>ClaudeCage</string>
-  <key>CFBundleIdentifier</key><string>local.claudecage.launcher</string>
-  <key>CFBundleExecutable</key><string>ClaudeCage</string>
+  <key>CFBundleName</key><string>goldcage</string>
+  <key>CFBundleDisplayName</key><string>goldcage</string>
+  <key>CFBundleIdentifier</key><string>local.goldcage.launcher</string>
+  <key>CFBundleExecutable</key><string>goldcage</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSUIElement</key><true/>
@@ -323,6 +328,6 @@ EOS
   touch "$app"
   set_env DESKTOP_SHORTCUT 1
   ENV_FILE="$saved"
-  if [ "$isnew" = 1 ]; then echo "已在桌面放了「ClaudeCage」图标，以后双击它就能直接打开。"; fi
+  if [ "$isnew" = 1 ]; then echo "已在桌面放了「goldcage」图标，以后双击它就能直接打开。"; fi
   return 0
 }

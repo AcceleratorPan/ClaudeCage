@@ -1,6 +1,6 @@
-# ClaudeCage 技术架构
+# goldcage 技术架构
 
-这份文档说明 ClaudeCage 由哪些部分组成、每一层怎么隔离、数据和流量怎么走，以及目前已知的限制。部署步骤见 [README](../README.md)。
+这份文档说明 goldcage 由哪些部分组成、每一层怎么隔离、数据和流量怎么走，以及目前已知的限制。部署步骤见 [README](../README.md)。
 
 ## 1. 设计目标
 
@@ -20,7 +20,7 @@
      ├─ relay 容器（只发布 127.0.0.1:3000，出站到指定代理和可选 SSH 端口）
      │    ↕ Unix 套接字，独立于桌面文件系统
      ├─ net 容器（network_mode: none，持有 NET_ADMIN 和 /dev/net/tun）
-     └─ desktop 容器（claudecage-desktop，本仓库构建）
+     └─ desktop 容器（goldcage-desktop，本仓库构建）
           network_mode: service:net（共用 net 的网络，自己没有网卡，也没有网络权限）
           Selkies → Xvfb :1 → XFCE → Claude 桌面版 / Chrome / Claude Code
           /config                          ← 数据卷（DATA_VOLUME，每套一个）
@@ -33,7 +33,7 @@
 |---|---|---|
 | `ghcr.io/sagernet/sing-box` | 基于 v1.14.10 构建 | `net` 和 `relay` 共用网关镜像 |
 | `lscr.io/linuxserver/webtop:debian-xfce` | 直接拉取 | 底座：Debian + XFCE + Selkies，只用来构建，不直接运行 |
-| `claudecage-desktop` | `desktop/Dockerfile` 本地构建 | `desktop` 容器：在底座上加装 Claude 桌面版、Chrome、字体、脚本、keysync |
+| `goldcage-desktop` | `desktop/Dockerfile` 本地构建 | `desktop` 容器：在底座上加装 Claude 桌面版、Chrome、字体、脚本、keysync |
 | 数据卷（`DATA_VOLUME`，新安装默认 `desktop_config`） | `docker volume create` | 挂在 `/config`：登录状态、Chrome 资料、Claude Code、SSH 密钥、身份文件（`.machine-id`、`.identity`） |
 | `proxy/sing-box.json` | 由 `.example` 复制 | 网关配置：上游代理地址、端口和凭据 |
 | `.env` | 由 `.env.example` 复制 | 端口、内存上限、缩放倍率、共享目录、地区和 SSH 端口 |
@@ -61,8 +61,8 @@
 | 卷名与占位目录 | 卷名会出现在 `/proc/self/mountinfo` 里，新安装用通用名字；未设置的共享目录挂空的命名卷（`scratch-*`），不挂宿主机路径 | `compose.yaml` |
 | 网页标题 | `UI_TITLE`（默认 `Desktop`），也是 Chrome"安装为应用"时的默认名字。它也会出现在 Selkies 进程的环境里，所以默认不用项目名；安装时可以在 Chrome 的对话框里改名 | `compose.yaml` |
 | 硬件可见性 | 容器看到的是 Docker 虚拟机：CPU 没有型号，核数和内存是虚拟机分配的；没有 Wi‑Fi、蓝牙设备 | Docker Desktop |
-| Chrome 语言与同步 | 启动时按地区配置托管策略和已有配置文件，禁用偏好同步 | `box-browser` |
-| 输入法 | 美国使用 keysync，东京、首尔和新加坡使用对应的 Fcitx5 引擎 | `30-user-setup` |
+| Chrome 语言与同步 | 所有地区均以英文为首选语言，启动时更新托管策略和已有配置文件，禁用偏好同步 | `box-browser` |
+| 输入法 | 默认美式英文键盘。keysync 在东京、首尔和新加坡把常规输入交给 Fcitx5，可切换当地输入法 | `30-user-setup`、`im-keysync.c` |
 
 **为什么这样随机。** 代码一开源，所有人都知道默认值和生成规则。所以要求是三条：
 - **每台都不一样**：不能所有安装共用一套固定值，那样等于给所有用户打了同一个标签；
@@ -89,7 +89,14 @@
   - 结果是窗口无论放在哪块屏上，远程分辨率都一样，界面大小一致；普通屏上画面按 2 倍分辨率渲染再缩小显示。实测：像素密度 1 和 2 的浏览器请求的分辨率相同。
 - 端口：Selkies 在容器里监听 3000（HTTP）和 3001（HTTPS），只有 3000 经 `relay` 容器发布到宿主机的 `127.0.0.1`。
 - 访问地址：网页客户端解码画面要用浏览器的 WebCodecs，它只在"安全上下文"里可用。所以用 HTTP 访问时，只能用 `http://127.0.0.1:3000` 或 `http://localhost:3000`；换成局域网 IP 或其他主机名，页面会提示需要 HTTPS。
-- 仅使用 WebSocket，关闭命令通道和剪贴板同步。默认无需登录。
+- 桌面串流使用 WebSocket，关闭 Selkies 命令通道和剪贴板同步。默认无需登录。
+
+### 跨机文本通道
+
+`net` 中的 HAProxy 在原有 Unix 套接字上区分桌面流量和两个文本请求。桌面流量仍交给 Selkies。文本请求交给 `desktop` 内仅监听回环地址的 `box-text`，无需发布新端口。
+
+- 主机送入文字时，网页只处理用户触发的原生粘贴事件。`/text/insert` 根据焦点窗口的进程号，将 UTF-8 文本通过 Linux 抽象 Unix 套接字交给 keysync。输入法只在获得焦点时接收文本，直接提交给应用，不写入 X11 的 CLIPBOARD 或 PRIMARY。
+- 用户主动向主机复制时，`/text/copy` 只读取桌面 CLIPBOARD 的文本，网页再将文字写入主机剪贴板。传输不经工作目录，响应禁止缓存。快捷键见[跨机复制粘贴](../README.md#跨机复制粘贴)。
 
 ## 7. 输入链路与 keysync
 
@@ -125,7 +132,7 @@
 
 ## 10. 安全模型与已知限制
 
-ClaudeCage 防的是：Claude 和它打开的网页通过常见途径读到宿主机的硬件、网络和地区特征。它**不是**防御恶意代码的沙箱。下面几处边界需要使用者心里有数：
+goldcage 防的是：Claude 和它打开的网页通过常见途径读到宿主机的硬件、网络和地区特征。它**不是**防御恶意代码的沙箱。下面几处边界需要使用者心里有数：
 
 1. **hostrun 权限**。启用 SSH 并授权密钥后，容器可用宿主机用户的权限读文件和联网。新密钥示例禁用端口转发，仍允许执行命令。共享目录的文件及路径也可能包含个人信息。
 2. **本机桌面访问**。端口仅绑定回环地址，本机程序仍能访问。可设置 `CUSTOM_USER` 和 `PASSWORD` 开启认证。
@@ -135,7 +142,7 @@ ClaudeCage 防的是：Claude 和它打开的网页通过常见途径读到宿�
 6. **底座镜像没有固定版本**（`debian-xfce` 标签会变）。每次构建可能拿到新的 Selkies 和底座，行为可能随之变化。
 7. **不会自动更新。** 启动时不检查镜像，容器里也不自动升级 Claude 桌面版和 Chrome，只有你在桌面点「Update Claude」或运行 `update` 脚本时才升级。这样的升级装在容器层里，重建容器（例如运行 `rebuild`）后会回到镜像里的版本，要再点一次。
 8. **Windows 脚本只管理默认实例**，多开请用命令行。macOS（Apple 芯片）是主要测试平台，Windows 脚本在 Windows 11 上实测过。
-9. **有些特征去不掉。** 容器毕竟是 Docker 里的远程桌面：Docker Desktop 的 `linuxkit` 内核、linuxserver 底座的用户名 `abc` 和 `HOME=/config`、Xvfb 和 Selkies 进程、软件渲染的 WebGL，这些都看得出来。它们说明的是"这是 Docker 里的远程桌面"，而不能单独指向 ClaudeCage。另外，项目开源后，镜像里的脚本名（`box-*`、`hostrun`）谁都知道，主动翻文件系统的程序总能认出来。去特征化的目标是：遥测常收集的标识（主机名、machine-id、硬件身份、环境变量、卷名）每台随机、不带项目名，而不是让容器和真机无法区分。
+9. **有些特征去不掉。** 容器毕竟是 Docker 里的远程桌面：Docker Desktop 的 `linuxkit` 内核、linuxserver 底座的用户名 `abc` 和 `HOME=/config`、Xvfb 和 Selkies 进程、软件渲染的 WebGL，这些都看得出来。它们说明的是"这是 Docker 里的远程桌面"，而不能单独指向 goldcage。另外，项目开源后，镜像里的脚本名（`box-*`、`hostrun`）谁都知道，主动翻文件系统的程序总能认出来。去特征化的目标是：遥测常收集的标识（主机名、machine-id、硬件身份、环境变量、卷名）每台随机、不带项目名，而不是让容器和真机无法区分。
 10. **旧安装的数据卷名还是 `claudebox-home`**，会出现在挂载信息里。想改名需要迁移数据：停止这套 → 新建一个通用名字的卷并把数据复制过去 → 在 env 文件里设置 `DATA_VOLUME` → 启动。`box-check` 会对此报警。
 
 ## 11. 启动与运维流程
@@ -152,13 +159,13 @@ ClaudeCage 防的是：Claude 和它打开的网页通过常见途径读到宿�
 
 | 脚本 | 作用 |
 |---|---|
-| `start` | 首次运行时从模板生成 `.env` 和 `sing-box.json`，并询问代理（本机代理只填端口，局域网代理填 `IP:端口`，填完当场测试能否连通）和数据目录 → 必要时启动 Docker Desktop → 有多套时让你选一套或全部 → 补齐主机名和卷名 → 只有本机还没有镜像时才构建（平时不检查更新）→ 检测 DMI → `docker compose up -d` → 打开浏览器 → 第一次成功后在桌面放「ClaudeCage」图标（双击直接用浏览器的独立窗口打开桌面网页） |
+| `start` | 首次运行时从模板生成 `.env` 和 `sing-box.json`，并询问代理（本机代理只填端口，局域网代理填 `IP:端口`，填完当场测试能否连通）和数据目录 → 必要时启动 Docker Desktop → 有多套时让你选一套或全部 → 补齐主机名和卷名 → 只有本机还没有镜像时才构建（平时不检查更新）→ 检测 DMI → `docker compose up -d` → 打开浏览器 → 第一次成功后在桌面放「goldcage」图标（双击直接用浏览器的独立窗口打开桌面网页） |
 | `new-instance`（仅 Mac） | 新建一套：生成 `instances/<名字>/` 下的 env 和 sing-box 配置（新端口、随机主机名、独立数据卷、可选不同的代理）→ 启动 |
 | `stop` | `docker compose stop`，数据保留；有多套时可以选一套或全部 |
 | `update` | 在容器里运行 `box-update`，升级 Claude 桌面版、Claude Code 和 Chrome |
 | `check` | 在容器里运行 `box-check` |
 | `config` | 重新设置数据目录并重启 |
-| `rebuild` | 更新镜像。Mac：给当前镜像打回滚标签 → 构建 → 停止桌面 → 把数据卷备份到 `~/claudecage-backups/` → 重建 → 自检，失败自动回滚，`--check` 只检查。Windows：拉取最新的底座镜像并重新构建 → 用新镜像重启 |
+| `rebuild` | 更新镜像。Mac：给当前镜像打回滚标签 → 构建 → 停止桌面 → 把数据卷备份到 `~/goldcage-backups/` → 重建 → 自检，失败自动回滚，`--check` 只检查。Windows：拉取最新的底座镜像并重新构建 → 用新镜像重启 |
 
 Mac 脚本都可以在终端里带实例名运行，例如 `mac/start.command work`；`rebuild` 还接受 `--check`。
 
@@ -171,7 +178,7 @@ Mac 脚本都可以在终端里带实例名运行，例如 `mac/start.command wo
 | | 默认实例 | 其他实例（例如 `work`） |
 |---|---|---|
 | 配置 | 根目录 `.env`、`proxy/sing-box.json` | `instances/work/.env`、`instances/work/sing-box.json` |
-| compose 项目名 | `claudecage` | `claudecage-work` |
+| compose 项目名 | `goldcage` | `goldcage-work` |
 | 端口 | `DESKTOP_PORT`，默认 3000 | 从 3100 起自动分配 |
 | 数据卷 | `DATA_VOLUME`（旧安装为 `claudebox-home`） | `desktop-work_config` |
 | 主机名、硬件身份、machine-id | 各自随机生成 | 各自随机生成 |
@@ -180,4 +187,4 @@ Mac 脚本都可以在终端里带实例名运行，例如 `mac/start.command wo
 - `instances/` 已被 `.gitignore` 排除。
 - 每套的 sing-box 配置可以指向宿主机上不同的 SOCKS5 端口。
 - DMI 覆盖层（`compose.override.yaml`）对所有实例一起生效。
-- 命令行操作某一套时，带上项目名和 env 文件：`docker compose -p claudecage-work --env-file instances/work/.env up -d`。
+- 命令行操作某一套时，带上项目名和 env 文件：`docker compose -p goldcage-work --env-file instances/work/.env up -d`。
