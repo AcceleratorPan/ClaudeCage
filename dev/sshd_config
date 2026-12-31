@@ -1,0 +1,16 @@
+# Only inetd mode over the private Unix socket. No SSH network listener.
+HostKey /run/ssh_host_ed25519_key
+AuthorizedKeysFile /run/client/authorized_keys
+AllowUsers dev
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+DisableForwarding yes
+PermitTunnel no
+PermitUserRC no
+UsePAM yes
+PrintMotd no
+PrintLastLog no
+LogLevel ERROR
+SetEnv LANG=en_US.UTF-8 LANGUAGE=en_US:en PATH=/home/dev/.local/bin:/usr/local/bin:/usr/bin:/bin

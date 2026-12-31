@@ -2,7 +2,7 @@
 
 在 macOS 或 Windows 上运行独立的 Debian / Xfce 桌面，通过本机浏览器访问。桌面使用独立的数据卷保存文件和浏览器资料，外部 TCP 连接通过指定的 SOCKS5 代理转发。
 
-默认构建包含 Claude Desktop、Claude Code 和浏览器集成。**只需要 Linux 桌面和浏览器时，请在首次构建前把 `.env` 中的 `WITH_CLAUDE` 设为 `0`。** 默认值 `1` 会在安装期间访问 Claude 的下载服务。
+默认在独立的开发容器中安装 Claude Code，桌面只运行 XFCE、Chrome 和终端窗口。打开终端或点击 **Claude Code** 即可进入开发容器。可在里面用 `sudo` 安装开发工具，项目放在 `~/Workspace`。不需要 Claude 时，将 `WITH_CLAUDE_CODE` 和 `WITH_CLAUDE` 都设为 `0`。
 
 [快速开始](#快速开始) · [跨机复制粘贴](#跨机复制粘贴) · [配置](#配置) · [数据与备份](#数据与备份) · [独立运行脚本](#独立运行脚本) · [技术架构](docs/architecture.md)
 
@@ -63,7 +63,8 @@ chmod 600 .env proxy/sing-box.json
 
 | 变量 | 默认值 | 作用 |
 | --- | --- | --- |
-| `WITH_CLAUDE` | `1` | 构建时是否安装 Claude 集成。设为 `0` 不会清除旧数据卷中的既有文件 |
+| `WITH_CLAUDE_CODE` | `1` | 在开发容器首次启动时安装命令行版。旧配置缺少此项时沿用原来的 `WITH_CLAUDE` 值 |
+| `WITH_CLAUDE` | `0` | 可选的桌面客户端和 Chrome 扩展。开启后这些程序直接使用图形会话，不受开发容器隔离 |
 | `BOX_REGION` | `los_angeles` | 选择镜像的地区配置 |
 | `BOX_HOSTNAME` | 留空 | 启动向导自动生成。手动使用 Compose 时需填写，例如 `desktop` |
 | `DESKTOP_PORT` | `3000` | 仅绑定宿主机 IPv4 回环地址的桌面端口 |
@@ -90,6 +91,7 @@ chmod 600 .env proxy/sing-box.json
 
 ```sh
 docker volume create desktop_config
+docker volume create desktop_config-dev
 docker compose build
 docker compose up -d --no-build
 docker compose ps
@@ -99,8 +101,8 @@ docker compose ps
 
 ## 数据与备份
 
-- 桌面主目录为 `/config`，终端主目录为 `/config/.terminal`，两者都随数据卷或 `DATA_DIR` 持久化。已有的 `Workspace` 在终端中可通过 `~/Workspace` 访问。旧版 Claude Code 的配置仍留在原目录，新账号可能需要重新登录。
-- 默认不会挂载 Mac 或 Windows 的个人工作目录。设置 `CODE_DIR`、`DESKTOP_DIR` 等变量会授予容器对相应目录的读写权限。
+- 桌面主目录为 `/config`，开发主目录为 `/home/dev`。开发主目录、Claude Code 和登录状态保存在 `DATA_VOLUME` 同名加 `-dev` 的外部卷。旧账号的文件留在原处。通过 sudo 安装的系统软件在重启后保留，重建开发容器后需要重新安装。
+- 两个环境只共享项目文件夹 `Workspace`。它在 Linux 数据卷中，开发容器只挂载这一子目录。即使设置了 `DATA_DIR`、`CODE_DIR`、`DESKTOP_DIR`，开发容器也不会挂载这些宿主机路径。
 - `.env`、`proxy/sing-box.json` 和 `instances/` 等本机配置已加入 Git 忽略规则。备份和日志也可能含有敏感内容，请勿公开上传。
 - 删除本地源码前，请确认自己的安装类型。常规 Docker Desktop 模式需要保留仓库中的 Compose 文件、配置与启动脚本。
 
@@ -119,17 +121,20 @@ docker compose ps
 
 文件同步使用 Unison，每 15 秒检查一次。启用前需准备 `$CAGE_HOME/bin/unison`、`$CAGE_HOME/sync/`、数据卷内的 `Workspace` 子目录和虚拟机内的 `local/workspace-sync:1` 镜像。构建文件在 [mac/workspace.Dockerfile](mac/workspace.Dockerfile)，过滤规则见 [mac/workspace.prf](mac/workspace.prf)。**删除会双向同步**，排除的内容包括 `.git`、`.ssh` 和 macOS 扩展属性。文档内部的作者、路径和其他元数据仍可能随文件传输。
 
+文件传输时由接收端按自己的时钟写入修改时间，源文件时间保持不变。为识别同大小、同修改时间的编辑，Unison 比较文件内容，大目录的读取量会增加。同步配置和记录留在 Mac 与独立的同步卷中。文件内嵌的作者、时间等元数据不会被清洗。
+
 ## 网络与边界
 
 ```text
 本机浏览器  →  127.0.0.1:3000  →  relay  →  桌面
 桌面 TCP    →  net / sing-box  →  relay  →  SOCKS5 代理
-桌面 DNS    →  net / sing-box  →  经同一代理访问 Cloudflare DoH
+开发 TCP    →  devnet / sing-box  →  relay  →  SOCKS5 代理
+各自的 DNS  →  对应网关  →  经同一代理访问 Cloudflare DoH
 ```
 
 桌面与 `net` 共用没有外部网卡的网络空间，`relay` 通过 Unix 套接字转发连接。代理失效时桌面没有配置直连回退。IPv6 和普通 UDP 被禁用，浏览器使用 WebRTC 限制策略及本地扩展。部分通话、视频和实时协作功能可能不可用。
 
-默认终端和 Claude Code 启动器使用独立的 `terminal` 账号，没有 sudo、图形会话授权或跨机剪贴板接口访问权。终端可以正常通过网关联网，也能看到网卡、路由和系统 DNS。代理凭据与网关配置只挂载到网络服务。更新和自检可从主机运行 `update` 和 `check` 脚本。
+默认终端通过私有 Unix 套接字进入开发容器。开发容器的 root 可以管理容器内的软件，不能管理网关、修改系统时钟或访问桌面会话、跨机剪贴板、Docker 控制接口和宿主机 SSH。开发程序能读取共享项目、你主动输入的内容，以及自己的虚拟网卡、路由和只读 DNS。可从主机运行 `update` 和 `check` 脚本。
 
 本机入口默认没有单独的访问密码。上述终端隔离范围不包括主机进程、管理员和图形会话中的程序。浏览器启动参数包含 `--no-sandbox`。开启主机目录映射、SSH 或 hostrun 会扩大桌面可访问的范围。容器和虚拟机特征仍可见。
 

@@ -49,20 +49,18 @@ elif [ -n "${OLD_ID}" ]; then
 fi
 
 log "1/6 构建镜像（只用缓存里的层时几秒钟就好）"
-dc build -q relay desktop || fail "镜像构建失败，容器没有动"
+dc build -q relay desktop dev || fail "镜像构建失败，容器没有动"
 
 NEW_ID="$(docker image inspect -f '{{.Id}}' "${IMG}")"
 log "当前容器镜像：${OLD_ID:-（没有运行中的桌面容器）}"
 log "新镜像：${NEW_ID}"
 docker run --rm --network none --entrypoint test "${IMG}" -s /etc/cage-region || fail "新镜像缺少地区配置"
 
+mkdir -p "${BAK_DIR}" || fail "无法创建备份目录 ${BAK_DIR}"
 if [ -z "${DATA_DIR}" ]; then
   docker volume inspect "${VOL}" >/dev/null 2>&1 || fail "找不到数据卷 ${VOL}"
-  mkdir -p "${BAK_DIR}" || fail "无法创建备份目录 ${BAK_DIR}"
   avail_kb="$(df -k "${BAK_DIR}" | awk 'NR==2{print $4}')"
   [ "${avail_kb:-0}" -gt $((10 * 1024 * 1024)) ] || fail "${BAK_DIR} 所在磁盘剩余不足 10 GB"
-else
-  log "数据目录是本机路径 ${DATA_DIR}（不在 Docker 里），重建不会碰它，跳过打包备份"
 fi
 
 if [ "${CHECK}" = 1 ]; then
@@ -70,23 +68,25 @@ if [ "${CHECK}" = 1 ]; then
   exit 0
 fi
 
-log "2/6 停止桌面容器（网关容器不动）"
-cur stop desktop || fail "停止桌面容器失败"
+for volume in "${VOL}" "${VOL}-dev"; do
+  docker volume create "$volume" >/dev/null || fail "无法创建数据卷 $volume"
+done
+log "2/6 停止桌面和开发容器（网关容器不动）"
+cur stop dev desktop || fail "停止容器失败"
 
-if [ -z "${DATA_DIR}" ]; then
-  BAK="${BAK_DIR}/${VOL}-$(date +%Y%m%d-%H%M%S).tar.gz"
-  log "3/6 备份数据卷 ${VOL} → ${BAK}（出现 \"socket ignored\" 是正常的：运行时套接字不需要备份）"
-  if ! docker run --rm --entrypoint tar -v "${VOL}":/src:ro -v "${BAK_DIR}":/bak "${IMG}" \
+stamp="$(date +%Y%m%d-%H%M%S)"
+for volume in "${VOL}" "${VOL}-dev"; do
+  BAK="${BAK_DIR}/${volume}-$stamp.tar.gz"
+  log "3/6 备份数据卷 ${volume} → ${BAK}"
+  if ! docker run --rm --network none --entrypoint tar -v "${volume}":/src:ro -v "${BAK_DIR}":/bak "${IMG}" \
         czf "/bak/$(basename "${BAK}")" -C /src . \
      || ! tar tzf "${BAK}" >/dev/null 2>&1; then
     log "备份失败，按原样启动回去，不重建"
-    cur start desktop
+    cur start desktop dev
     fail "备份失败（${BAK}），容器已按原样启动"
   fi
   log "备份完成：$(du -h "${BAK}" | cut -f1)"
-else
-  log "3/6 跳过打包备份（数据在本机目录 ${DATA_DIR}）"
-fi
+done
 
 log "4/6 用新镜像重建桌面容器"
 apply_dmi_override

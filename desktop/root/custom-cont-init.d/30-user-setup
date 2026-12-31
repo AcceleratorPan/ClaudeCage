@@ -2,24 +2,27 @@
 # 用户环境：终端隔离、Claude Code、启动器、输入法、钥匙环自动解锁
 U=abc
 H=/config
-T="$H/.terminal"
 
-# 1) The emulator owns the display. Its shell has no desktop credentials or sudo rights.
+# The client key never enters the development container.
 grep -Fqw -- "$(hostname)" /etc/hosts || printf '127.0.1.1\t%s\n' "$(hostname)" >> /etc/hosts
-rm -f /etc/sudoers.d/claudebox   # 旧版本的文件名
-cat > /etc/sudoers.d/90-nopasswd <<'EOF'
-abc ALL=(terminal) NOPASSWD: /usr/local/bin/box-shell
-abc ALL=(root) NOPASSWD: /usr/local/bin/box-update ""
-EOF
+rm -f /etc/sudoers.d/claudebox
+echo 'abc ALL=(root) NOPASSWD: /usr/local/bin/box-update ""' >/etc/sudoers.d/90-nopasswd
 chmod 440 /etc/sudoers.d/90-nopasswd
-install -d -o terminal -g terminal -m 700 "$T"
 install -d -o abc -g abc -m 700 "$H/.XDG" "$H/.config" "$H/.local"
-if [ -d "$H/Workspace" ] && [ ! -e "$T/Workspace" ]; then
-  # Unison runs as abc. Preserve file ownership and share only the project tree.
-  setfacl -RP -m u:terminal:rwX "$H/Workspace"
-  find "$H/Workspace" -type d -exec setfacl -m d:u:terminal:rwx,d:u:abc:rwx {} +
-  s6-setuidgid terminal ln -sT "$H/Workspace" "$T/Workspace"
+if [ ! -d /run/instance/Workspace ]; then
+  install -d -o abc -g abc -m 700 /run/instance/Workspace || exit 1
 fi
+if [ ! -e "$H/Workspace" ]; then
+  ln -s /run/instance/Workspace "$H/Workspace"
+fi
+cp /etc/timezone /etc/resolv.conf /run/client/ || exit 1
+# sshd receives a Unix socket, so its peer name is UNKNOWN even when DNS is offline.
+printf '127.0.0.1\tlocalhost UNKNOWN\n127.0.1.1\tdev\n' >/run/client/hosts
+if [ ! -s /run/dev-key ]; then
+  ssh-keygen -q -t ed25519 -N '' -C desktop -f /run/dev-key || exit 1
+  chown abc:abc /run/dev-key
+fi
+install -m 644 /run/dev-key.pub /run/client/authorized_keys || exit 1
 
 # Retire the old hostrun instructions without deleting user-authored sections.
 md="$H/.claude/CLAUDE.md"
@@ -32,13 +35,6 @@ fi
 skill="$H/.claude/skills/claude-vm-hostrun/SKILL.md"
 if [ -f "$skill" ] && grep -q '^# claude-vm-hostrun：在宿主机上干活' "$skill"; then
   mv -n "$skill" "$skill.hostrun-backup"
-fi
-
-# 2) Claude Code 和交互式 shell 使用同一账号和持久目录。
-if [ ! -e /etc/cage-no-claude ] && [ ! -x "$T/.local/bin/claude" ]; then
-  echo "[init] 安装 Claude Code..."
-  s6-setuidgid terminal /usr/local/bin/box-shell -o pipefail -c 'curl --max-time 60 -fsSL https://claude.ai/install.sh | bash' \
-    || echo "[init] Claude Code 安装失败，下次启动会重试" >&2
 fi
 
 # 3) 启动器：Chrome / Claude 桌面版在容器里需要 --no-sandbox（隔离由容器负责）

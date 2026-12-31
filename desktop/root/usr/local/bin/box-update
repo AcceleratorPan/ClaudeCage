@@ -2,11 +2,20 @@
 # 一键升级 Claude 全家桶：Claude Desktop、Claude Code CLI、Chrome 及 Claude 浏览器插件策略、Claude Duet
 # 从桌面上的 "Update Claude" 图标或宿主机的 update 脚本运行。
 set -uo pipefail
-if [ -e /etc/cage-no-claude ]; then echo "Claude integration is disabled."; exit 0; fi
 QUIET=0; [ "${1:-}" = "--quiet" ] && QUIET=1
 log() { [ "$QUIET" = 1 ] || echo "[update] $*"; }
 
 if [ "$(id -u)" != 0 ]; then exec sudo -n "$0" "$@"; fi
+
+if [ "$(cat /run/s6/container_environment/BOX_CLAUDE_CODE)" = 1 ]; then
+  # Never send output controlled by dev's root to the Mac terminal.
+  if runuser -u abc -- /usr/local/bin/box-shell -c /usr/local/bin/update-code </dev/null >/dev/null 2>&1; then
+    log "开发容器已完成 Claude Code 更新检查"
+  else
+    log "Claude Code 更新失败，请在开发终端运行 /usr/local/bin/update-code 查看原因"
+  fi
+fi
+if [ -e /etc/cage-no-claude ]; then exit 0; fi
 
 EXT_ID="fcoeoabgfenejglbffodgkkbkcdhcgfn"
 # 1) 升级 Claude Desktop、Chrome（以及未来若官方 apt 源新增的 claude-duet 包）
@@ -39,21 +48,6 @@ fi
 after_desktop="$(dpkg-query -W -f='${Version}' claude-desktop 2>/dev/null || echo '未安装')"
 apt-get clean
 
-# 2) 和交互终端一样，以 terminal 身份运行安装和更新。
-cli() { runuser -u terminal -- /usr/local/bin/box-shell -c "$1"; }
-before_cli="$(cli 'claude --version 2>/dev/null' || echo '未安装')"
-log "正在检查 Claude Code CLI 更新..."
-if [ -x /config/.terminal/.local/bin/claude ]; then
-  if [ "$QUIET" = 1 ]; then
-    cli 'claude update' >/dev/null 2>&1 || true
-  else
-    cli 'claude update' || log "Claude Code CLI 检查更新时出现提示（可忽略）"
-  fi
-else
-  cli 'set -o pipefail; curl -fsSL https://claude.ai/install.sh | bash' || log "Claude Code CLI 安装失败"
-fi
-after_cli="$(cli 'claude --version 2>/dev/null' || echo '未安装')"
-
 # 3) 托管策略由启动脚本按地区写入，更新时不改正在使用的浏览器配置
 ext_ver="$(jq -r '.version' /config/.config/google-chrome/Default/Extensions/"$EXT_ID"/*/manifest.json 2>/dev/null | sort -V | tail -n1 || true)"
 
@@ -65,11 +59,6 @@ if [ "$before_desktop" != "$after_desktop" ]; then
   log "Claude Desktop 已更新：$before_desktop → $after_desktop（重新打开 Claude 生效）"
 else
   log "Claude Desktop 已是最新：$after_desktop"
-fi
-if [ "$before_cli" != "$after_cli" ]; then
-  log "Claude Code CLI 已更新：$before_cli → $after_cli"
-else
-  log "Claude Code CLI 已是最新：$after_cli"
 fi
 if [ -n "$ext_ver" ]; then
   log "Claude Chrome 插件（$EXT_ID）：当前 $ext_ver（已启用托管策略自动更新，重启 Chrome 生效）"

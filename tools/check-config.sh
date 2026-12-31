@@ -8,10 +8,24 @@ for region in los_angeles new_york singapore tokyo seoul; do
     jq -e --arg name "$region" '
       .services as $s |
       .name == "goldcage" and
-      $s.relay.image == "goldcage-bridge:3" and
+      $s.relay.image == "goldcage-bridge:4" and
       $s.net.network_mode == "none" and
       $s.net.sysctls["net.ipv6.conf.all.disable_ipv6"] == "1" and
       $s.desktop.network_mode == "service:net" and
+      $s.devnet.network_mode == "none" and
+      $s.devnet.command == ["dev-gateway"] and
+      $s.devnet.environment.SSH_PORT == "0" and
+      $s.dev.network_mode == "service:devnet" and
+      ($s.dev.cap_drop | index("NET_RAW") != null) and
+      ($s.dev.cap_add == null and ($s.dev.privileged | not)) and
+      (.volumes["dev-home"].external == true) and
+      ([$s.dev.volumes[] | .target] | sort) ==
+        ["/etc/hosts","/etc/resolv.conf","/home/dev","/home/dev/Workspace","/run/client","/run/console"] and
+      all($s.dev.volumes[]; .type == "volume" and
+        (if .target == "/home/dev/Workspace" then .source == "data" and .volume.subpath == "Workspace"
+         elif .target == "/home/dev" then .source == "dev-home"
+         elif .target == "/run/console" then .source == "console"
+         else .source == "client" and .read_only == true end)) and
       $s.desktop.environment.SELKIES_ENABLE_CLIPBOARD == "out" and
       $s.desktop.environment.SELKIES_CLIPBOARD_SEAMLESS == "true|locked" and
       $s.desktop.environment.SELKIES_CLIPBOARD_RECEIVE == "true|locked" and

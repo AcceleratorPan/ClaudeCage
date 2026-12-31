@@ -55,18 +55,22 @@ X-XFCE-Category=WebBrowser
 X-XFCE-Commands=${BROWSER_BIN} ${CHROME_FLAGS};
 X-XFCE-CommandsWithParameter=${BROWSER_BIN} ${CHROME_FLAGS} "%s";
 EOF
-if [ ! -e /etc/cage-no-claude ]; then
+if [ "$(cat /run/s6/container_environment/BOX_CLAUDE_CODE)" = 1 ]; then
 cat > "$APPS/claude-code.desktop" <<'EOF'
 [Desktop Entry]
 Type=Application
 Name=Claude Code
-Exec=xfce4-terminal -x /usr/local/bin/box-shell -c "if test -w /workspace/code; then cd /workspace/code; elif test -d ~/Workspace; then cd ~/Workspace; else cd; fi; claude; exec bash"
+Exec=xfce4-terminal -x /usr/local/bin/box-shell -c "cd ~/Workspace && claude; exec bash"
 Icon=utilities-terminal
 Terminal=false
 Categories=Development;
 EOF
 cp "$APPS/claude-code.desktop" "$H/Desktop/"
+else
+  rm -f "$APPS/claude-code.desktop" "$H/Desktop/claude-code.desktop"
+fi
 
+if [ ! -e /etc/cage-no-claude ]; then
 cat > "$APPS/claude-duet.desktop" <<EOF
 [Desktop Entry]
 Type=Application

@@ -240,6 +240,7 @@ function Ensure-Identity {
         Set-EnvValue 'DATA_VOLUME' $vol
     }
     docker volume create $vol *> $null
+    docker volume create "${vol}-dev" *> $null
 }
 
 # ---------- 启动 ----------
@@ -254,7 +255,7 @@ function Start-Box {
     # 平时直接用本机已有的镜像启动，不检查更新（更新镜像请双击 windows\rebuild.bat）；只有第一次没有镜像时才构建
     $region = Get-EnvValue 'BOX_REGION'; if (-not $region) { $region = 'los_angeles' }
     $img = Get-EnvValue 'DESKTOP_IMAGE'; if (-not $img) { $img = "goldcage-desktop:$region" }
-    docker image inspect $img goldcage-bridge:3 *> $null
+    docker image inspect $img goldcage-bridge:4 goldcage-dev:1 *> $null
     if ($LASTEXITCODE -ne 0) {
         Write-Host "第一次运行要下载并构建桌面镜像（约 6 GB），通常需要 10–30 分钟，请不要关闭这个窗口。" -ForegroundColor Yellow
         docker compose build

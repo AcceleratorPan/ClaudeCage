@@ -46,19 +46,20 @@ awk '{print $4" -> "$5}' /proc/self/mountinfo | grep -vE '^/ -> /(proc|sys|dev)|
 grep -E ' /(workspace/|skills )' /proc/self/mountinfo | awk '{print "  "$5" 来源: "$4}' || true
 
 hdr "5. 权限"
-if runuser -u abc -- /usr/local/bin/box-shell -c '
-  set -e
-  test "$(id -un)" = terminal
-  grep -q "^NoNewPrivs:.*1" /proc/self/status
-  test ! -r /config/.XDG/Xauthority
-  test ! -r /upstream.json
-  test ! -r /run/gateway.json
-  for port in 3000 3001 3002; do
-    if (: >/dev/tcp/127.0.0.1/$port) 2>/dev/null; then exit 1; fi
-  done'; then
-  ok "普通终端使用独立账号，无法读取桌面授权、代理配置或连接桌面端口"
+if runuser -u abc -- /usr/local/bin/box-shell -c 'test "$(id -un)" = dev && sudo -n bash -se' >/dev/null 2>&1 <<'CHECK'
+  test "$(id -u)" = 0
+  for path in /config /run/dev-key /run/instance /links /upstream.json /run/gateway.json /var/run/docker.sock /tmp/.X11-unix; do
+    test ! -e "$path"
+  done
+  test ! -w /etc/resolv.conf
+  test ! -w /etc/hosts
+  caps=$((16#$(awk '/^CapBnd/{print $2}' /proc/self/status)))
+  (( !(caps & ((1<<12) | (1<<13) | (1<<21) | (1<<25))) ))
+CHECK
+then
+  ok "开发容器可用 sudo，未共享桌面会话或代理配置，网络管理权限已移除"
 else
-  warn "普通终端权限隔离异常"
+  warn "开发终端连接或权限隔离异常"
 fi
 bnd=$(( 16#$(awk '/^CapBnd/{print $2}' /proc/self/status) ))
 (( bnd >> 21 & 1 )) && warn "容器拥有 SYS_ADMIN 能力！" || ok "没有 SYS_ADMIN：sudo 也无法卸载伪造的机器信息"

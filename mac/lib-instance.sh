@@ -258,12 +258,13 @@ start_instance() {
   ensure_identity
   # 平时直接用本机已有的镜像启动，不检查更新（更新镜像请双击 mac/rebuild.command）；只有第一次没有镜像时才构建
   img="$(desktop_image)"
-  if ! docker image inspect "$img" goldcage-bridge:3 >/dev/null 2>&1; then
+  if ! docker image inspect "$img" goldcage-bridge:4 goldcage-dev:1 >/dev/null 2>&1; then
     echo "第一次运行要下载并构建桌面镜像（约 6 GB），通常需要 10–30 分钟，请不要关闭这个窗口。"
     dc build || fail "镜像构建失败，请根据上面的报错排查，或附上这段输出到项目 Issue 反馈"
   fi
   apply_dmi_override
   docker volume create "$(get_env DATA_VOLUME)" >/dev/null 2>&1 || true
+  docker volume create "$(get_env DATA_VOLUME)-dev" >/dev/null || fail "无法创建开发数据卷"
   stop_legacy "$(legacy_project)"
   migrate_gateway
   dc up -d || fail "启动失败，请根据上面的报错排查，或附上这段输出到项目 Issue 反馈"

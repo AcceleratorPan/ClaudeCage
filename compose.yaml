@@ -1,6 +1,6 @@
 # goldcage —— 隔离的 Claude 桌面工作环境
 # Linux 桌面 + Claude 桌面版 + Claude Code + Chrome，在本机浏览器里打开使用。
-# 图形会话和普通终端分属两个账号，只有 net 能管理网络。
+# 图形会话和开发环境各用独立的网关、网络和进程空间。
 #
 # 多开：同一份 compose.yaml 可以起多套，每套用自己的 env 文件和 compose 项目名，例如
 #   docker compose -p goldcage-work --env-file instances/work/.env up -d
@@ -10,7 +10,7 @@
 name: goldcage
 
 x-bridge: &bridge
-  image: goldcage-bridge:3
+  image: goldcage-bridge:4
   init: true
   environment:
     SSH_PORT: ${HOST_SSH_PORT:-0}
@@ -38,7 +38,7 @@ services:
     ports:
       - "127.0.0.1:${DESKTOP_PORT:-3000}:3000"
 
-  net:
+  net: &gateway
     <<: *bridge
     pull_policy: never
     command: ["gateway"]
@@ -54,12 +54,62 @@ services:
       timeout: 2s
       retries: 15
 
+  # No desktop, host SSH or clipboard endpoints in this network namespace.
+  devnet:
+    <<: *gateway
+    command: ["dev-gateway"]
+    hostname: dev
+    environment:
+      SSH_PORT: "0"
+    dns: [1.1.1.1, 1.0.0.1]
+    dns_search: ["."]
+
+  dev:
+    image: goldcage-dev:1
+    build:
+      context: ./dev
+      args:
+        HTTP_PROXY: ${PROXY_URL:-}
+        HTTPS_PROXY: ${PROXY_URL:-}
+    init: true
+    network_mode: "service:devnet"
+    depends_on:
+      devnet:
+        condition: service_healthy
+        restart: true
+      desktop:
+        condition: service_healthy
+    cap_drop: [NET_RAW, MKNOD]
+    environment:
+      WITH_CLAUDE: &code-enabled "${WITH_CLAUDE_CODE:-${WITH_CLAUDE:-1}}"
+    volumes:
+      - dev-home:/home/dev
+      - type: volume
+        source: data
+        target: /home/dev/Workspace
+        volume:
+          subpath: Workspace
+          nocopy: true
+      - console:/run/console
+      - client:/run/client:ro
+      - type: volume
+        source: client
+        target: /etc/resolv.conf
+        read_only: true
+        volume: {subpath: resolv.conf, nocopy: true}
+      - type: volume
+        source: client
+        target: /etc/hosts
+        read_only: true
+        volume: {subpath: hosts, nocopy: true}
+    restart: unless-stopped
+
   desktop:
     build:
       context: ./desktop
       target: ${BOX_REGION:-los_angeles}
       args:
-        WITH_CLAUDE: ${WITH_CLAUDE:-1}
+        WITH_CLAUDE: ${WITH_CLAUDE:-0}
         HTTP_PROXY: ${PROXY_URL:-}
         HTTPS_PROXY: ${PROXY_URL:-}
         http_proxy: ${PROXY_URL:-}
@@ -73,9 +123,15 @@ services:
         condition: service_healthy
         restart: true
     cap_drop: [NET_RAW]
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /run/dev-key && test -s /run/client/authorized_keys"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
     environment:
       PUID: "1000"
       PGID: "1000"
+      BOX_CLAUDE_CODE: *code-enabled
       # Only the desktop may publish clipboard changes. Host text uses /text/insert.
       SELKIES_ENABLE_CLIPBOARD: "out"
       SELKIES_CLIPBOARD_SEAMLESS: "true|locked"
@@ -120,6 +176,10 @@ services:
       # 用户数据（Chrome 资料、Claude 登录状态、Claude Code）。
       # DATA_DIR 是真机路径时直接存在真机磁盘上；不设置时存在 Docker 虚拟磁盘的命名卷（DATA_VOLUME）里。
       - ${DATA_DIR:-data}:/config
+      # Workspace stays on the Linux volume even when /config is a host bind mount.
+      - data:/run/instance
+      - console:/run/console:ro
+      - client:/run/client
       # 可选：宿主机工作目录与 skill 库映射（配合 box-hostrun-setup 自动换算到宿主机满血执行）。
       # 没设置时挂一个空的命名卷占位，不暴露任何宿主机路径。
       - ${SKILLS_DIR:-scratch-skills}:/skills
@@ -137,6 +197,11 @@ volumes:
     name: ${DATA_VOLUME:-claudebox-home}
     external: true
   links:
+  dev-home:
+    name: ${DATA_VOLUME:-claudebox-home}-dev
+    external: true
+  console:
+  client:
   scratch-skills:
   scratch-desktop:
   scratch-downloads:

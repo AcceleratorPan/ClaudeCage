@@ -1,12 +1,16 @@
 #!/bin/bash
+# Only connect to the development terminal. Never fall back to a desktop shell.
 set -eu
-if [ "$(id -un)" = abc ]; then
-  exec sudo -n -u terminal -- /usr/local/bin/box-shell "$@"
+export SHELL=/bin/sh
+if [ "${1:-}" = -c ]; then
+  shift
+elif [ "$#" = 0 ] && [[ "$PWD/" = /config/Workspace/* ]]; then
+  printf -v dir '%q' "${PWD#/config/}"
+  set -- "cd -- ~/$dir && exec bash -l"
 fi
-
-home=/config/.terminal
-if [ "$PWD" = /config ] || [ ! -x "$PWD" ]; then cd "$home"; fi
-exec env -i HOME="$home" USER=terminal LOGNAME=terminal SHELL=/bin/bash \
-  TERM="${TERM:-xterm-256color}" LANG=en_US.UTF-8 LANGUAGE=en_US:en \
-  PATH="$home/.local/bin:/usr/local/bin:/usr/bin:/bin" \
-  /usr/bin/setpriv --no-new-privs /bin/bash "$@"
+tty=-T
+if [ -t 0 ]; then tty=-t; fi
+exec ssh "$tty" -F /dev/null -a -x -e none -i /run/dev-key -o BatchMode=yes \
+  -o IdentitiesOnly=yes -o IdentityAgent=none -o ClearAllForwardings=yes \
+  -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/run/console/known_hosts \
+  -o 'ProxyCommand=exec /usr/bin/nc.openbsd -U /run/console/shell' dev@dev "$@"

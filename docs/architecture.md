@@ -4,10 +4,10 @@
 
 ## 1. 设计目标
 
-- **把 Claude 关进一个干净的桌面。** Claude 桌面版、Claude Code、Chrome 都运行在 Docker 容器里的 Linux 桌面中，用户在本机浏览器里操作这个桌面。
+- XFCE 和 Chrome 运行在桌面容器。终端与 Claude Code 进入独立开发容器，sudo 的权限限于该容器。
 - **环境统一、可预测。** 时区、语言、浏览器语言、网络出口在容器里固定下来，不随宿主机变化。
 - **网络只走代理。** 容器的全部流量都经宿主机的代理出去，代理断了就断网，不会退回直连。
-- **重活交回宿主机（可选）。** 开启 `hostrun` 后，Claude 可以把编译、转码等重任务交给宿主机执行（"大脑在容器，身体在宿主机"）。这一项会改变隔离边界，见第 9 节。
+- 主机 SSH 默认关闭。可选的 hostrun 只供桌面侧使用，开发容器不连接此通道。
 
 ## 2. 总体结构
 
@@ -19,12 +19,12 @@
  └─ Docker Desktop 的 Linux 虚拟机
      ├─ relay 容器（只发布 127.0.0.1:3000，出站到指定代理和可选 SSH 端口）
      │    ↕ Unix 套接字，独立于桌面文件系统
-     ├─ net 容器（network_mode: none，持有 NET_ADMIN 和 /dev/net/tun）
-     └─ desktop 容器（goldcage-desktop，本仓库构建）
-          network_mode: service:net（共用 net 的网络，自己没有网卡，也没有网络权限）
-          Selkies → Xvfb :1 → XFCE → Claude 桌面版 / Chrome / Claude Code
-          /config                          ← 数据卷（DATA_VOLUME，每套一个）
-          /skills、/workspace/{Desktop,Downloads,code} ← 宿主机目录（可选，可读写）
+     ├─ net 管理桌面网络 → desktop（XFCE、Chrome、剪贴板）
+     │                      ├─ /config 桌面数据卷或 DATA_DIR
+     │                      └─ 可选主机挂载，仅桌面使用
+     └─ devnet 管理开发网络 → dev（普通终端、Claude Code、sudo）
+                              ├─ /home/dev 独立数据卷
+                              └─ ~/Workspace 仅挂载项目子目录
 ```
 
 ### 组成部分
@@ -34,17 +34,19 @@
 | `ghcr.io/sagernet/sing-box` | 基于 v1.14.10 构建 | `net` 和 `relay` 共用网关镜像 |
 | `lscr.io/linuxserver/webtop:debian-xfce` | 直接拉取 | 底座：Debian + XFCE + Selkies，只用来构建，不直接运行 |
 | `goldcage-desktop` | `desktop/Dockerfile` 本地构建 | `desktop` 容器：在底座上加装 Claude 桌面版、Chrome、字体、脚本、keysync |
-| 数据卷（`DATA_VOLUME`，新安装默认 `desktop_config`） | `docker volume create` | 挂在 `/config`：登录状态、Chrome 资料、Claude Code、SSH 密钥、身份文件（`.machine-id`、`.identity`） |
+| `goldcage-dev` | `dev/Dockerfile` 本地构建 | Debian 开发环境，包含 sudo、Git 和 Python |
+| 桌面和项目卷 | `DATA_VOLUME` | 桌面用户资料及 Workspace，开发容器只能挂载 Workspace 子目录 |
+| 开发主目录 | `DATA_VOLUME` 加 `-dev` | 保存开发用户文件、命令行版和登录状态 |
 | `proxy/sing-box.json` | 由 `.example` 复制 | 网关配置：上游代理地址、端口和凭据 |
 | `.env` | 由 `.env.example` 复制 | 端口、内存上限、缩放倍率、共享目录、地区和 SSH 端口 |
 
 ## 3. 网络层
 
-**出口隔离**。桌面共享 `net` 的无外部网卡网络命名空间，去掉了 NET_RAW，无法设置代理专用的 socket mark。`net` 管理 TUN 和本地转发。`relay` 单独接入 Docker 网桥，只有它能连接指定上游和可选的宿主机 SSH 端口。两侧用项目独立的 Unix 套接字连接，desktop 不挂载套接字卷。
+`net` 和 `devnet` 分别管理桌面和开发网络，各有独立的回环和 TUN 接口。应用容器不具备 NET_ADMIN 和 NET_RAW，不能修改网关策略或设置代理专用标记。仅 `relay` 接入 Docker 网桥。网关通过 Unix 套接字访问 relay，两个应用容器都不挂载 `/links` 或上游配置。
 
 - TCP 由 `tun0` 交给 sing-box，再经仅允许打标连接的回环端口、Unix 套接字和 relay 送到 SOCKS5。策略固定在 `proxy/gateway.json`，旧配置不能覆盖路由或 DNS。
 - 普通 DNS（TCP/UDP 53）统一送往 Cloudflare DoH，经同一 SOCKS5 转发。其他 UDP、私网目标、常用 STUN/TURN 端口、853 和 IPv6 禁用。应用自行发起的 HTTPS 加密解析仍受代理限制，其内容无法由网关识别。
-- 本机浏览器通过回环端口访问桌面。仅配置非零 `HOST_SSH_PORT` 时，容器内 `127.0.0.1:2222` 转发到宿主机相应端口。默认没有 SSH 转发。
+- 本机浏览器通过回环端口访问桌面。只有桌面侧网关启动 HAProxy 和可选的主机 SSH 转发。`devnet` 不启动这些服务，开发容器的 localhost 也无法连到桌面端口。
 - sing-box 进程退出时没有备用路由，网关在原命名空间内重新启动它。手动重启用 `docker compose restart net`，让 desktop 随之重启。不要单独用 Docker 重启 net。
 - 运行时隔离不控制宿主机代理的最终分流，也不覆盖宿主机执行的命令。镜像构建中的 apt 和 curl 使用 HTTP 代理参数 `PROXY_URL`，拉取镜像由 Docker 自身负责。
 
@@ -76,8 +78,9 @@
 ## 5. 权限层
 
 - desktop 不是特权容器，没有挂载 `docker.sock`，也没有直通任何设备。
-- XFCE 与终端窗口属于图形账号 `abc`。默认 shell 和 Claude Code 由 `box-shell` 切换到 `terminal`，清除显示、会话总线等环境变量，并开启 `no_new_privs`。该账号没有 sudo 权限，不能读取图形会话授权文件。项目目录 `Workspace` 使用文件 ACL 共享。
-- 图形账号的 sudo 仅允许启动隔离 shell 和执行固定的更新脚本。桌面容器没有 `SYS_ADMIN`、`NET_ADMIN` 或 `NET_RAW`。代理配置不挂入桌面，含凭据的 `/run/gateway.json` 仅限网关内的 root 读取。
+- XFCE 与终端窗口由 `abc` 运行。`box-shell` 经私有 Unix 套接字连接开发容器的 OpenSSH 会话。没有网络监听端口，不转发 X11、SSH agent 或 TCP 端口。私钥留在桌面一侧，开发侧仅得到登录公钥。连接失败时终端直接关闭。
+- 开发账号 `dev` 可以免密 sudo。开发容器不挂载主机目录、桌面主目录、X11、同步状态或网关套接字。其 hosts 和 DNS 文件为只读。即使成为 root，也没有 NET_ADMIN、NET_RAW、SYS_ADMIN、SYS_TIME 等能力。
+- 图形账号的 sudo 仅允许执行固定的更新脚本。含凭据的 `/run/gateway.json` 仅限各自网关内的 root 读取。
 - 使用 Docker 默认的 seccomp 规则。
 - 内存上限由 `MEM_LIMIT` 控制（建议设为 Docker 虚拟机内存减 2 GB），`/dev/shm` 为 2 GB。
 
@@ -112,24 +115,17 @@
 | 应用 | 安装方式 | 说明 |
 |---|---|---|
 | Claude 桌面版 | 官方 apt 源，构建时校验签名指纹 | 启动参数 `--password-store=gnome-libsecret`，登录令牌存在空密码的 GNOME 钥匙环里（自启动时解锁） |
-| Claude Code | 首次启动时，以 `terminal` 身份装进 `/config/.terminal/.local` | 启动器使用隔离终端，不自动连接 Chrome |
-| Google Chrome | 官方 apt 源（arm64 没有官方包时退回 Chromium） | 托管策略强制安装 Claude in Chrome 插件；启动参数 `--password-store=basic` |
+| Claude Code | 以 `dev` 身份安装在 `/home/dev/.local` | 启动器进入开发容器的 `~/Workspace`，不连接桌面 Chrome |
+| Google Chrome | 官方 apt 源（arm64 没有官方包时退回 Chromium） | 浏览器使用英文。仅启用桌面集成时通过策略安装 Claude in Chrome |
 | Claude Duet | Chrome `--app` 方式打开 `https://claude.ai/duet` | 只是一个启动器 |
 
-所有启动器由 `box-launchers` 生成，写在 `/config/.local/share/applications` 和桌面上，系统包升级不会覆盖。Chrome 和 Claude 桌面版都带 `--no-sandbox` 启动，因为 Docker 默认的 seccomp 规则不允许它们自带的沙箱创建 user namespace。见第 10 节。
+启动器由 `box-launchers` 生成，写在 `/config/.local/share/applications` 和桌面。模板只启用开发容器中的 Claude Code。桌面客户端、Claude Duet 和 Chrome 扩展属于可选图形集成，使用图形账号的权限。
 
 ## 9. 宿主机通道（hostrun，可选）
 
-默认不开启。开启方法见 README 的"可选进阶"一节。
+默认关闭。旧版 `box-hostrun-setup` 与 `hostrun` 仅保留在桌面镜像。使用主机 SSH 和密钥授权会给桌面进程提供主机账号权限。开发镜像不包含这些脚本，也没有主机 SSH 转发、主机密钥或主机工作路径。
 
-- 在普通终端运行 `box-hostrun-setup --host-user <宿主机用户名>` 会在 `~/.ssh` 生成 SSH 密钥。把公钥加入宿主机的 `~/.ssh/authorized_keys` 后再次运行，`setup-host.sh` 会在宿主机上完成以下操作。
-  - 安装 tmux；
-  - 在 `~/.zshenv` 里设置 PATH，不复制其他导出变量；
-  - 建好任务日志目录；
-  - 可选：安装一个登录后启动的 LaunchAgent，让任务能读钥匙串。
-- **执行**：`hostrun <命令>` 把容器里的当前目录换算成宿主机路径（按 `/workspace/*`、`/skills` 的对应关系），经 SSH 在宿主机上一个独立的 tmux 服务（`tmux -L vmjobs`）里运行。前台模式跟着输出看；本地中断后，任务在宿主机上继续，可以用 `--ls`、`--attach`、`--kill` 管理。`-d` 在后台运行。
-- 默认不写入全局指令，启动时备份并移除旧的 hostrun 自动指令段和内置 skill。
-- **skill 共享**：宿主机的 skill 库挂在 `/skills`，`hostrun --sync` 把它们链接进 `~/.claude/skills/`。
+独立部署的 Mac 文件同步采用另一条路径。Unison 通过无网络的同步容器访问 `Workspace`，配置和状态保存在共享目录之外。两端的写入时间以接收端时钟为准，比较内容时不依赖文件大小和时间戳。原文件和未传输的历史时间不变。
 
 ## 10. 安全模型与已知限制
 
@@ -151,7 +147,7 @@ goldcage 防的是：Claude 和它打开的网页通过常见途径读到宿主�
 **容器启动顺序**（linuxserver 的 s6 初始化）：
 1. `05-locale-proxy`：锁定时区和语言；
 2. `10-identity`：生成或恢复 machine-id 和硬件身份（`/config/.identity`），有 DMI 时写入覆盖层；
-3. `30-user-setup`：配置 sudo，首次安装 Claude Code（只在数据卷里还没有时），生成启动器、自启动项和 HiDPI 设置，修正 Chrome 语言；
+3. `30-user-setup` 准备共享项目目录和终端登录公钥，生成启动器、自启动项和显示设置；开发容器在公钥就绪后启动。
 4. Selkies 启动 `Xvfb :1` 和 XFCE。XFCE 自启动项负责解锁钥匙环、标记启动器为可信、预占几个特殊键码，以及在屏幕尺寸跟着浏览器窗口变化后让桌面按新尺寸重画（`desktop-resize-watch`）。
 
 启动时不运行 `box-update`，也没有定时升级；升级只由用户触发，见上文第 10 节第 7 条。
@@ -170,7 +166,7 @@ goldcage 防的是：Claude 和它打开的网页通过常见途径读到宿主�
 
 Mac 脚本都可以在终端里带实例名运行，例如 `mac/start.command work`；`rebuild` 还接受 `--check`。
 
-**数据持久化**：除 `/config` 数据卷和挂载的宿主机目录外，容器里的改动在重建后都会丢失。数据卷设为 `external: true`，`docker compose down -v` 也删不掉它。
+桌面和开发主目录分别使用外部卷，`docker compose down -v` 会保留两者。项目目录只在原数据卷中保存一次。开发容器内安装到系统目录的软件在重建后需要重新安装。
 
 ## 12. 一机多开
 
