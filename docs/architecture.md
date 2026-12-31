@@ -101,7 +101,7 @@
 
 `net` 中的 HAProxy 复用现有 Unix 套接字。它将 `/text/insert` 转发给桌面回环地址上的 `box-text`，其余流量交给 Selkies。网关用 nftables 限制本地到 3000、3001、3002 端口的连接，仅放行 HAProxy 的用户 ID。
 
-- 主机送入文字时，网页在用户点击按钮后只接受一次原生粘贴事件。`box-text` 根据焦点窗口的进程号连接 keysync。两端通过 Linux 的 `SCM_CREDENTIALS` 核对账号，发送前再核对目标进程号。文字直接提交给应用，不写入 X11 的 CLIPBOARD 或 PRIMARY。
+- 本机桌面网页在用户按下 `⌥⌘V`（Windows 为 `Ctrl+Alt+V`）时调用一次 `navigator.clipboard.readText()`，忽略脚本合成事件和长按自动重复。浏览器可能请求剪贴板读取权限。纯文本通过不缓存的 POST 提交，通道不保存副本。`box-text` 根据焦点窗口的进程号连接 keysync。两端通过 Linux 的 `SCM_CREDENTIALS` 核对账号，发送前再核对目标进程号。文字直接提交给应用，不写入 X11 的 CLIPBOARD 或 PRIMARY。
 - 焦点在 Claude Desktop 时，桌面向应用的 Unix 套接字投递本次授权的文本。应用侧复核焦点进程，再由本地 keysync 提交。这个套接字只处理启动和投递，无法索取主机剪贴板内容。nxagent 仅在两套虚拟显示之间交换剪贴板文本。
 - 反向复用 Selkies 的 `out` 模式。桌面复制时，网页把内容写入主机剪贴板，无需额外的复制接口。操作见[跨机复制粘贴](../README.md#跨机复制粘贴)。
 
