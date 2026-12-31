@@ -7,7 +7,6 @@ if [ "$("$lima" list cage --format '{{.Status}}')" != Running ]; then
   "$lima" start --tty=false cage
 fi
 "$lima" shell --workdir "${CAGE_VM_DIR:-/opt/goldcage}" cage -- sudo docker compose up -d --no-build --pull never
-"$(dirname "$0")/workspace-sync.sh" start
 url="http://127.0.0.1:${DESKTOP_PORT:-3000}/"
 for ((i=0; i<60; i++)); do
   if curl -q --noproxy '*' -fs --max-time 2 "$url" >/dev/null; then

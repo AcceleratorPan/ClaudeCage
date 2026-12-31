@@ -9,6 +9,11 @@ rm -f /etc/sudoers.d/claudebox
 echo 'abc ALL=(root) NOPASSWD: /usr/local/bin/box-update ""' >/etc/sudoers.d/90-nopasswd
 chmod 440 /etc/sudoers.d/90-nopasswd
 install -d -o abc -g abc -m 700 "$H/.XDG" "$H/.config" "$H/.local"
+install -d -o abc -g abc -m 700 /run/display /run/instance/.app || exit 1
+if [ ! -e /etc/cage-no-claude ]; then
+  # Launch the package only from the app container, never as the desktop account.
+  chmod 700 /usr/lib/claude-desktop || exit 1
+fi
 if [ ! -d /run/instance/Workspace ]; then
   install -d -o abc -g abc -m 700 /run/instance/Workspace || exit 1
 fi
@@ -42,6 +47,16 @@ fi
 
 # 4) 自启动：fcitx5 输入法、钥匙环（空密码自动解锁，用于保存 Claude 登录状态）
 mkdir -p "$H/.config/autostart"
+if [ ! -e /etc/cage-no-claude ]; then
+  cat >"$H/.config/autostart/app-display.desktop" <<'EOF'
+[Desktop Entry]
+Type=Application
+Name=Application Display
+Exec=/usr/local/bin/box-display
+EOF
+else
+  rm -f "$H/.config/autostart/app-display.desktop"
+fi
 # 旧版本用过带项目名的文件名，换成通用名字
 rm -f "$H/.config/autostart/claudebox-keyring.desktop" "$H/.config/autostart/claudebox-trust-launchers.desktop" \
       "$H/.config/autostart/claudebox-fix-x11-unicode.desktop"
@@ -120,6 +135,7 @@ EOF
 [GroupOrder]
 0=Default
 EOF
+  install -o abc -g abc -m 600 "$conf/fcitx5/profile" /run/display/profile
   cat >"$H/.config/autostart/org.fcitx.Fcitx5.desktop" <<EOF
 [Desktop Entry]
 Type=Application

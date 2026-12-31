@@ -252,11 +252,12 @@ function Start-Box {
 
     Ensure-Docker
     Ensure-Identity
-    # 平时直接用本机已有的镜像启动，不检查更新（更新镜像请双击 windows\rebuild.bat）；只有第一次没有镜像时才构建
     $region = Get-EnvValue 'BOX_REGION'; if (-not $region) { $region = 'los_angeles' }
     $img = Get-EnvValue 'DESKTOP_IMAGE'; if (-not $img) { $img = "goldcage-desktop:$region" }
-    docker image inspect $img goldcage-bridge:4 goldcage-dev:1 *> $null
-    if ($LASTEXITCODE -ne 0) {
+    $gui = Get-EnvValue 'WITH_CLAUDE'; if (-not $gui) { $gui = '1' }
+    $installed = docker image inspect --format '{{json .Config.Labels}}' $img 2>$null
+    docker image inspect goldcage-bridge:4 goldcage-dev:1 *> $null
+    if ($LASTEXITCODE -ne 0 -or -not $installed -or ($installed | ConvertFrom-Json).'goldcage.claude-desktop' -ne $gui) {
         Write-Host "第一次运行要下载并构建桌面镜像（约 6 GB），通常需要 10–30 分钟，请不要关闭这个窗口。" -ForegroundColor Yellow
         docker compose build
         if ($LASTEXITCODE -ne 0) { Fail "镜像构建失败，请根据上面的报错排查，或附上这段输出到项目 Issue 反馈" }

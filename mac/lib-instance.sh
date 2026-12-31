@@ -249,16 +249,17 @@ open_desktop() {
 }
 
 start_instance() {
-  local port img t0 told
+  local port img t0 told gui
   instance_use "$1" || fail "没有这个实例：$1"
   port="$(get_env DESKTOP_PORT)"; port="${port:-3000}"
   echo
   echo "======== 实例 $INSTANCE ========"
   setup_dirs
   ensure_identity
-  # 平时直接用本机已有的镜像启动，不检查更新（更新镜像请双击 mac/rebuild.command）；只有第一次没有镜像时才构建
   img="$(desktop_image)"
-  if ! docker image inspect "$img" goldcage-bridge:4 goldcage-dev:1 >/dev/null 2>&1; then
+  gui="$(get_env WITH_CLAUDE)"
+  if ! docker image inspect goldcage-bridge:4 goldcage-dev:1 >/dev/null 2>&1 ||
+     [ "$(docker image inspect -f '{{index .Config.Labels "goldcage.claude-desktop"}}' "$img" 2>/dev/null)" != "${gui:-1}" ]; then
     echo "第一次运行要下载并构建桌面镜像（约 6 GB），通常需要 10–30 分钟，请不要关闭这个窗口。"
     dc build || fail "镜像构建失败，请根据上面的报错排查，或附上这段输出到项目 Issue 反馈"
   fi

@@ -1,6 +1,6 @@
 # goldcage —— 隔离的 Claude 桌面工作环境
 # Linux 桌面 + Claude 桌面版 + Claude Code + Chrome，在本机浏览器里打开使用。
-# 图形会话和开发环境各用独立的网关、网络和进程空间。
+# 桌面、Claude Desktop 和开发环境各有独立网关、网络和进程空间。
 #
 # 多开：同一份 compose.yaml 可以起多套，每套用自己的 env 文件和 compose 项目名，例如
 #   docker compose -p goldcage-work --env-file instances/work/.env up -d
@@ -55,7 +55,7 @@ services:
       retries: 15
 
   # No desktop, host SSH or clipboard endpoints in this network namespace.
-  devnet:
+  devnet: &private-gateway
     <<: *gateway
     command: ["dev-gateway"]
     hostname: dev
@@ -63,6 +63,50 @@ services:
       SSH_PORT: "0"
     dns: [1.1.1.1, 1.0.0.1]
     dns_search: ["."]
+
+  appnet:
+    <<: *private-gateway
+    hostname: app
+
+  app:
+    image: &desktop-image ${DESKTOP_IMAGE:-goldcage-desktop:${BOX_REGION:-los_angeles}}
+    pull_policy: never
+    init: true
+    user: "1000:1000"
+    entrypoint: ["dbus-run-session", "--", "/usr/local/bin/box-app"]
+    network_mode: "service:appnet"
+    depends_on:
+      appnet:
+        condition: service_healthy
+        restart: true
+      desktop:
+        condition: service_healthy
+        restart: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    environment:
+      HOME: /config
+      DISPLAY: ":2"
+      XAUTHORITY: /tmp/.X11-unix/auth
+      GDK_SCALE: ${BOX_SCALE:-2}
+    volumes:
+      - type: volume
+        source: data
+        target: /config
+        volume: {subpath: .app, nocopy: true}
+      - type: volume
+        source: data
+        target: /config/Workspace
+        volume: {subpath: Workspace, nocopy: true}
+      - display:/tmp/.X11-unix:ro
+      - app-updates:/opt/updates:ro
+      - type: volume
+        source: client
+        target: /etc/resolv.conf
+        read_only: true
+        volume: {subpath: resolv.conf, nocopy: true}
+    shm_size: "1gb"
+    restart: on-failure
 
   dev:
     image: goldcage-dev:1
@@ -109,14 +153,14 @@ services:
       context: ./desktop
       target: ${BOX_REGION:-los_angeles}
       args:
-        WITH_CLAUDE: ${WITH_CLAUDE:-0}
+        WITH_CLAUDE: ${WITH_CLAUDE:-1}
         HTTP_PROXY: ${PROXY_URL:-}
         HTTPS_PROXY: ${PROXY_URL:-}
         http_proxy: ${PROXY_URL:-}
         https_proxy: ${PROXY_URL:-}
         NO_PROXY: localhost,127.0.0.1,::1
         no_proxy: localhost,127.0.0.1,::1
-    image: ${DESKTOP_IMAGE:-goldcage-desktop:${BOX_REGION:-los_angeles}}
+    image: *desktop-image
     network_mode: "service:net"
     depends_on:
       net:
@@ -124,7 +168,7 @@ services:
         restart: true
     cap_drop: [NET_RAW]
     healthcheck:
-      test: ["CMD-SHELL", "test -s /run/dev-key && test -s /run/client/authorized_keys"]
+      test: ["CMD-SHELL", "test -s /run/dev-key && test -s /run/client/authorized_keys && test -d /run/instance/.app"]
       interval: 2s
       timeout: 2s
       retries: 30
@@ -178,6 +222,8 @@ services:
       - ${DATA_DIR:-data}:/config
       # Workspace stays on the Linux volume even when /config is a host bind mount.
       - data:/run/instance
+      - display:/run/display
+      - app-updates:/root/app-updates
       - console:/run/console:ro
       - client:/run/client
       # 可选：宿主机工作目录与 skill 库映射（配合 box-hostrun-setup 自动换算到宿主机满血执行）。
@@ -202,6 +248,8 @@ volumes:
     external: true
   console:
   client:
+  display:
+  app-updates:
   scratch-skills:
   scratch-desktop:
   scratch-downloads:

@@ -17,3 +17,11 @@ for action in start stop; do
   test "$("$tmp/repo copy/$name" demo)" = "$action.command demo"
   test "$("$tmp/Desktop/$name")" = "$action-local.command "
 done
+for dir in "$tmp/repo copy" "$tmp/runtime"; do
+  printf '%s\n' '#!/bin/bash' 'dirname "$(dirname "$0")"' >"$dir/mac/workspace-sync.sh"
+  chmod +x "$dir/mac/workspace-sync.sh"
+done
+cp "Cage 同步.command" "$tmp/repo copy/"
+cp "Cage 同步.command" "$tmp/Desktop/"
+test "$("$tmp/repo copy/Cage 同步.command")" = "$tmp/repo copy"
+test "$("$tmp/Desktop/Cage 同步.command")" = "$tmp/runtime"

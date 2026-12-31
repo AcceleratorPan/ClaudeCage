@@ -13,13 +13,8 @@ for dir in /etc/opt/chrome/policies/managed /etc/chromium/policies/managed; do
             AudioCaptureAllowed: false,
             VideoCaptureAllowed: false,
             QuicAllowed: false,
-            DnsOverHttpsMode: "off",
-            ExtensionInstallForcelist: ["fcoeoabgfenejglbffodgkkbkcdhcgfn;https://clients2.google.com/service/update2/crx"]
+            DnsOverHttpsMode: "off"
         }' >"$dir/managed_policies.json"
-    if [ -e /etc/cage-no-claude ]; then
-        jq 'del(.ExtensionInstallForcelist)' "$dir/managed_policies.json" > "$dir/policy.tmp"
-        mv "$dir/policy.tmp" "$dir/managed_policies.json"
-    fi
 done
 
 # Set existing profiles before Chromium starts. New profiles inherit managed languages.

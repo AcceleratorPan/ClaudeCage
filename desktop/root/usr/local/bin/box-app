@@ -1,0 +1,41 @@
+#!/bin/bash
+# A separate home, keyring and session bus for the nested display.
+set -eu
+[ ! -e /etc/cage-no-claude ] || exit 0
+. /etc/cage-region
+if [ "${1:-}" = --launch ]; then
+  shift
+  if [ "$engine" != none ]; then
+    export XMODIFIERS=@im=fcitx
+    if ! pgrep -x fcitx5 >/dev/null; then
+      install -Dm600 /tmp/.X11-unix/profile "$HOME/.config/fcitx5/profile"
+      fcitx5 -d
+    fi
+  fi
+  if [ -s /opt/updates/claude-desktop/.version ] && dpkg --compare-versions "$(cat /opt/updates/claude-desktop/.version)" gt "$(dpkg-query -W -f='${Version}' claude-desktop)"; then
+    exec /opt/updates/claude-desktop/claude-desktop "$@"
+  fi
+  exec /usr/bin/claude-desktop "$@"
+fi
+umask 077
+export XDG_RUNTIME_DIR=/tmp/session
+mkdir -p "$XDG_RUNTIME_DIR" "$HOME/.config" "$HOME/.local/share/applications" "$HOME/.local/share/keyrings"
+cd "$HOME"
+if [ ! -s .keyring-pass ]; then openssl rand -hex 32 >.keyring-pass; fi
+gnome-keyring-daemon --unlock --components=secrets <.keyring-pass
+gnome-keyring-daemon --start --components=secrets
+
+# OAuth opens a browser in this same container. No route to the desktop browser profile.
+flags="--no-sandbox --disable-gpu --lang=en-US --disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp --force-device-scale-factor=$GDK_SCALE --password-store=gnome-libsecret"
+browser=$(command -v google-chrome-stable || command -v chromium)
+cat >.local/share/applications/browser.desktop <<EOF
+[Desktop Entry]
+Type=Application
+Name=Browser
+Exec=$browser $flags --accept-lang=$languages --no-first-run --no-default-browser-check %U
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+EOF
+sed "s|^Exec=claude-desktop|Exec=$0 --launch $flags|" /usr/share/applications/com.anthropic.Claude.desktop >.local/share/applications/com.anthropic.Claude.desktop
+xdg-mime default browser.desktop text/html x-scheme-handler/http x-scheme-handler/https
+xdg-mime default com.anthropic.Claude.desktop x-scheme-handler/claude
+exec /usr/local/bin/box-text --app "$0" --launch $flags

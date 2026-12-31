@@ -1,0 +1,15 @@
+#!/bin/bash
+# Only the nested display socket and cookie enter the app container.
+unset LD_PRELOAD
+set -eu
+umask 077
+auth=/run/display/auth
+rm -f "$auth" "$auth-c" "$auth-l"
+touch "$auth"
+xauth -f "$auth" add :2 . "$(openssl rand -hex 16)"
+cookie=$(xauth -f "$auth" nlist :2)
+echo "ffff${cookie:4}" | xauth -f "$auth" nmerge -
+cat "$XAUTHORITY" "$auth" >"$HOME/.XDG/nxauth"
+socat UNIX-LISTEN:/run/display/X2,mode=600,unlink-early,fork UNIX-CONNECT:/tmp/.X11-unix/X2 &
+exec nxagent :2 -auth "$HOME/.XDG/nxauth" -nolisten tcp -R -norootlessexit \
+  -extension MIT-SHM -extension GLX -textclipboard -noreset

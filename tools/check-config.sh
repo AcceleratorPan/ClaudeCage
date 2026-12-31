@@ -12,6 +12,21 @@ for region in los_angeles new_york singapore tokyo seoul; do
       $s.net.network_mode == "none" and
       $s.net.sysctls["net.ipv6.conf.all.disable_ipv6"] == "1" and
       $s.desktop.network_mode == "service:net" and
+      $s.desktop.build.args.WITH_CLAUDE == "1" and
+      $s.dev.environment.WITH_CLAUDE == "1" and
+      $s.app.image == $s.desktop.image and
+      $s.appnet.network_mode == "none" and
+      $s.appnet.command == ["dev-gateway"] and
+      $s.appnet.environment.SSH_PORT == "0" and
+      $s.app.network_mode == "service:appnet" and
+      $s.app.user == "1000:1000" and $s.app.cap_drop == ["ALL"] and
+      ($s.app.security_opt | index("no-new-privileges:true") != null) and
+      ([$s.app.volumes[] | .target] | sort) ==
+        ["/config","/config/Workspace","/etc/resolv.conf","/opt/updates","/tmp/.X11-unix"] and
+      all($s.app.volumes[]; .type == "volume" and
+        (if .target == "/config" then .source == "data" and .volume.subpath == ".app"
+         elif .target == "/config/Workspace" then .source == "data" and .volume.subpath == "Workspace"
+         else .read_only == true end)) and
       $s.devnet.network_mode == "none" and
       $s.devnet.command == ["dev-gateway"] and
       $s.devnet.environment.SSH_PORT == "0" and
@@ -50,6 +65,7 @@ for region in los_angeles new_york singapore tokyo seoul; do
 done
 grep -q 'LANG=en_US.UTF-8 LANGUAGE=en_US:en' desktop/Dockerfile
 grep -q '^Name=keyboard-\$layout$' desktop/root/custom-cont-init.d/30-user-setup
+! grep -q 'ExtensionInstallForcelist' desktop/root/usr/local/bin/box-browser
 jq -e '
   (.outbounds | length) == 1 and .outbounds[0].type == "socks" and
   .route.final == .outbounds[0].tag and

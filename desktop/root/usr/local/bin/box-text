@@ -10,6 +10,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 
 # shortcut: one Unix datagram per commit, use a stream for larger transfers.
 LIMIT = 128 * 1024
+INBOX = "/run/instance/.app/inbox"
 
 
 def insert(pid, text):
@@ -26,6 +27,51 @@ def insert(pid, text):
             return False
         client.send(text)
         return client.recv(2) == b"ok"
+
+
+def deliver(message):
+    # One request, one status. The app has no endpoint for requesting host data.
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as client:
+        client.settimeout(3)
+        client.connect(INBOX)
+        client.sendall(message)
+        return client.recv(2) == b"ok"
+
+
+def app(command):
+    # The only socket visible to the app is its own local inbox.
+    if os.path.lexists("inbox"):
+        os.unlink("inbox")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_SEQPACKET) as server:
+        server.bind("inbox")
+        server.listen()
+        while True:
+            conn, _ = server.accept()
+            with conn:
+                conn.settimeout(3)
+                try:
+                    action, _, data = conn.recv(LIMIT + 32).partition(b"\0")
+                    if action == b"open":
+                        if data and not data.startswith((b"claude://", b"file:///config/Workspace/")):
+                            continue
+                        subprocess.Popen(command + ([data] if data else []), stdin=subprocess.DEVNULL)
+                    else:
+                        pid = subprocess.check_output(["xdotool", "getwindowfocus", "getwindowpid"], timeout=2)
+                        if action != pid.strip() or not insert(int(pid), data):
+                            continue
+                    conn.send(b"ok")
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    continue
+
+
+def paste(text):
+    window = subprocess.check_output(["xdotool", "getactivewindow"], timeout=2).strip()
+    machine, process = subprocess.check_output(
+        ["xprop", "-id", window, "WM_CLIENT_MACHINE", "_NET_WM_PID"], timeout=2).splitlines()
+    pid = int(process.rpartition(b" ")[2])
+    if machine.strip().endswith(b'= "app"'):
+        return deliver(str(pid).encode() + b"\0" + text)
+    return insert(pid, text)
 
 
 class Transfer(BaseHTTPRequestHandler):
@@ -58,8 +104,7 @@ class Transfer(BaseHTTPRequestHandler):
             if b"\0" in text:
                 return self.reply(422)
             text.decode("utf-8")
-            pid = subprocess.check_output(["xdotool", "getactivewindow", "getwindowpid"], timeout=2)
-            self.reply(204 if insert(int(pid), text) else 409)
+            self.reply(204 if paste(text) else 409)
         except ValueError:
             self.reply(400)
         except (OSError, subprocess.SubprocessError):
@@ -67,5 +112,9 @@ class Transfer(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if sys.argv[1] == "--app":
+        app(sys.argv[2:])
+    if sys.argv[1] == "--open":
+        sys.exit(0 if deliver(b"open\0" + (os.fsencode(sys.argv[2]) if len(sys.argv) > 2 else b"")) else 1)
     ORIGINS = sys.argv[1].split(",")
     HTTPServer(("127.0.0.1", 3002), Transfer).serve_forever()

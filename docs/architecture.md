@@ -4,7 +4,7 @@
 
 ## 1. 设计目标
 
-- XFCE 和 Chrome 运行在桌面容器。终端与 Claude Code 进入独立开发容器，sudo 的权限限于该容器。
+- XFCE 和 Chrome 运行在桌面容器，Claude Desktop 使用独立的应用容器。终端与 Claude Code 进入独立开发容器，sudo 的权限限于该容器。
 - **环境统一、可预测。** 时区、语言、浏览器语言、网络出口在容器里固定下来，不随宿主机变化。
 - **网络只走代理。** 容器的全部流量都经宿主机的代理出去，代理断了就断网，不会退回直连。
 - 主机 SSH 默认关闭。可选的 hostrun 只供桌面侧使用，开发容器不连接此通道。
@@ -22,6 +22,7 @@
      ├─ net 管理桌面网络 → desktop（XFCE、Chrome、剪贴板）
      │                      ├─ /config 桌面数据卷或 DATA_DIR
      │                      └─ 可选主机挂载，仅桌面使用
+     ├─ appnet 管理应用网络 → app（Claude Desktop、独立钥匙环和登录浏览器）
      └─ devnet 管理开发网络 → dev（普通终端、Claude Code、sudo）
                               ├─ /home/dev 独立数据卷
                               └─ ~/Workspace 仅挂载项目子目录
@@ -31,9 +32,9 @@
 
 | 部分 | 来源 | 作用 |
 |---|---|---|
-| `ghcr.io/sagernet/sing-box` | 基于 v1.14.10 构建 | `net` 和 `relay` 共用网关镜像 |
+| `ghcr.io/sagernet/sing-box` | 基于 v1.14.10 构建 | 三个网关和 `relay` 共用镜像 |
 | `lscr.io/linuxserver/webtop:debian-xfce` | 直接拉取 | 底座：Debian + XFCE + Selkies，只用来构建，不直接运行 |
-| `goldcage-desktop` | `desktop/Dockerfile` 本地构建 | `desktop` 容器：在底座上加装 Claude 桌面版、Chrome、字体、脚本、keysync |
+| `goldcage-desktop` | `desktop/Dockerfile` 本地构建 | `desktop` 和 `app` 共用镜像，分别启动图形会话和 Claude Desktop |
 | `goldcage-dev` | `dev/Dockerfile` 本地构建 | Debian 开发环境，包含 sudo、Git 和 Python |
 | 桌面和项目卷 | `DATA_VOLUME` | 桌面用户资料及 Workspace，开发容器只能挂载 Workspace 子目录 |
 | 开发主目录 | `DATA_VOLUME` 加 `-dev` | 保存开发用户文件、命令行版和登录状态 |
@@ -42,11 +43,11 @@
 
 ## 3. 网络层
 
-`net` 和 `devnet` 分别管理桌面和开发网络，各有独立的回环和 TUN 接口。应用容器不具备 NET_ADMIN 和 NET_RAW，不能修改网关策略或设置代理专用标记。仅 `relay` 接入 Docker 网桥。网关通过 Unix 套接字访问 relay，两个应用容器都不挂载 `/links` 或上游配置。
+`net`、`appnet` 和 `devnet` 分别管理桌面、应用和开发网络，各有独立的回环和 TUN 接口。应用容器不具备 NET_ADMIN 和 NET_RAW，不能修改网关策略或设置代理专用标记。仅 `relay` 接入 Docker 网桥。网关通过 Unix 套接字访问 relay，桌面、应用和开发容器均不挂载 `/links` 或上游配置。
 
 - TCP 由 `tun0` 交给 sing-box，再经仅允许打标连接的回环端口、Unix 套接字和 relay 送到 SOCKS5。策略固定在 `proxy/gateway.json`，旧配置不能覆盖路由或 DNS。
 - 普通 DNS（TCP/UDP 53）统一送往 Cloudflare DoH，经同一 SOCKS5 转发。其他 UDP、私网目标、常用 STUN/TURN 端口、853 和 IPv6 禁用。应用自行发起的 HTTPS 加密解析仍受代理限制，其内容无法由网关识别。
-- 本机浏览器通过回环端口访问桌面。只有桌面侧网关启动 HAProxy 和可选的主机 SSH 转发。`devnet` 不启动这些服务，开发容器的 localhost 也无法连到桌面端口。
+- 本机浏览器通过回环端口访问桌面。只有桌面侧网关启动 HAProxy 和可选的主机 SSH 转发。`devnet` 和 `appnet` 不启动这些服务，应用和开发容器的 localhost 无法连到桌面端口。
 - sing-box 进程退出时没有备用路由，网关在原命名空间内重新启动它。手动重启用 `docker compose restart net`，让 desktop 随之重启。不要单独用 Docker 重启 net。
 - 运行时隔离不控制宿主机代理的最终分流，也不覆盖宿主机执行的命令。镜像构建中的 apt 和 curl 使用 HTTP 代理参数 `PROXY_URL`，拉取镜像由 Docker 自身负责。
 
@@ -79,6 +80,7 @@
 
 - desktop 不是特权容器，没有挂载 `docker.sock`，也没有直通任何设备。
 - XFCE 与终端窗口由 `abc` 运行。`box-shell` 经私有 Unix 套接字连接开发容器的 OpenSSH 会话。没有网络监听端口，不转发 X11、SSH agent 或 TCP 端口。私钥留在桌面一侧，开发侧仅得到登录公钥。连接失败时终端直接关闭。
+- `app` 使用 UID 1000，移除所有 Linux capabilities 并禁止提权。只读挂载 nxagent 的嵌套显示套接字及认证文件，不挂载主显示的 Xauthority、终端密钥或宿主机路径。应用主目录对应数据卷的 `.app` 子目录。
 - 开发账号 `dev` 可以免密 sudo。开发容器不挂载主机目录、桌面主目录、X11、同步状态或网关套接字。其 hosts 和 DNS 文件为只读。即使成为 root，也没有 NET_ADMIN、NET_RAW、SYS_ADMIN、SYS_TIME 等能力。
 - 图形账号的 sudo 仅允许执行固定的更新脚本。含凭据的 `/run/gateway.json` 仅限各自网关内的 root 读取。
 - 使用 Docker 默认的 seccomp 规则。
@@ -100,6 +102,7 @@
 `net` 中的 HAProxy 复用现有 Unix 套接字。它将 `/text/insert` 转发给桌面回环地址上的 `box-text`，其余流量交给 Selkies。网关用 nftables 限制本地到 3000、3001、3002 端口的连接，仅放行 HAProxy 的用户 ID。
 
 - 主机送入文字时，网页在用户点击按钮后只接受一次原生粘贴事件。`box-text` 根据焦点窗口的进程号连接 keysync。两端通过 Linux 的 `SCM_CREDENTIALS` 核对账号，发送前再核对目标进程号。文字直接提交给应用，不写入 X11 的 CLIPBOARD 或 PRIMARY。
+- 焦点在 Claude Desktop 时，桌面向应用的 Unix 套接字投递本次授权的文本。应用侧复核焦点进程，再由本地 keysync 提交。这个套接字只处理启动和投递，无法索取主机剪贴板内容。nxagent 仅在两套虚拟显示之间交换剪贴板文本。
 - 反向复用 Selkies 的 `out` 模式。桌面复制时，网页把内容写入主机剪贴板，无需额外的复制接口。操作见[跨机复制粘贴](../README.md#跨机复制粘贴)。
 
 ## 7. 输入链路与 keysync
@@ -114,18 +117,18 @@
 
 | 应用 | 安装方式 | 说明 |
 |---|---|---|
-| Claude 桌面版 | 官方 apt 源，构建时校验签名指纹 | 启动参数 `--password-store=gnome-libsecret`，登录令牌存在空密码的 GNOME 钥匙环里（自启动时解锁） |
+| Claude 桌面版 | 官方 apt 源，构建时校验签名指纹 | 启动参数 `--password-store=gnome-libsecret`，应用独立的 GNOME 钥匙环和解锁文件保存在应用主目录 |
 | Claude Code | 以 `dev` 身份安装在 `/home/dev/.local` | 启动器进入开发容器的 `~/Workspace`，不连接桌面 Chrome |
-| Google Chrome | 官方 apt 源（arm64 没有官方包时退回 Chromium） | 浏览器使用英文。仅启用桌面集成时通过策略安装 Claude in Chrome |
+| Google Chrome | 官方 apt 源（arm64 没有官方包时退回 Chromium） | 浏览器使用英文。不强制安装 Claude in Chrome |
 | Claude Duet | Chrome `--app` 方式打开 `https://claude.ai/duet` | 只是一个启动器 |
 
-启动器由 `box-launchers` 生成，写在 `/config/.local/share/applications` 和桌面。模板只启用开发容器中的 Claude Code。桌面客户端、Claude Duet 和 Chrome 扩展属于可选图形集成，使用图形账号的权限。
+启动器由 `box-launchers` 生成，写在 `/config/.local/share/applications` 和桌面。模板默认启用 Claude Desktop 和 Claude Code。两者的登录资料分开保存。
 
 ## 9. 宿主机通道（hostrun，可选）
 
 默认关闭。旧版 `box-hostrun-setup` 与 `hostrun` 仅保留在桌面镜像。使用主机 SSH 和密钥授权会给桌面进程提供主机账号权限。开发镜像不包含这些脚本，也没有主机 SSH 转发、主机密钥或主机工作路径。
 
-独立部署的 Mac 文件同步采用另一条路径。Unison 通过无网络的同步容器访问 `Workspace`，配置和状态保存在共享目录之外。两端的写入时间以接收端时钟为准，比较内容时不依赖文件大小和时间戳。原文件和未传输的历史时间不变。
+Mac 双击「Cage 同步.command」后执行一次 Unison，开关机和空闲时不扫描目录。同步容器无网络，只访问工作区副本和同步状态。设置 `times = true` 保留修改时刻，由两端按各自时区显示。`fastcheck = false` 用内容区分大小和时间相同的编辑。旧版 Lima 实例首次手动同步会比对两端内容，仅校正内容相同的普通文件的修改时间。
 
 ## 10. 安全模型与已知限制
 
@@ -133,11 +136,11 @@ goldcage 防的是：Claude 和它打开的网页通过常见途径读到宿主�
 
 1. **hostrun 权限**。启用 SSH 并授权密钥后，容器可用宿主机用户的权限读文件和联网。新密钥示例禁用端口转发，仍允许执行命令。共享目录的文件及路径也可能包含个人信息。
 2. **本机桌面访问**。端口仅绑定回环地址，本机程序仍能访问。可设置 `CUSTOM_USER` 和 `PASSWORD` 开启认证。
-3. **浏览器沙箱是关着的**（`--no-sandbox`）。浏览器和 Claude 桌面版使用图形账号，可以访问桌面剪贴板。普通终端的权限隔离不覆盖这些程序。
+3. **浏览器沙箱是关着的**（`--no-sandbox`）。浏览器和 Claude 桌面版在各自容器里运行，都能访问虚拟桌面的文本剪贴板。
 4. **中文输入丢字只在测试台里验证过。** keysync 在测试台（Google Chrome）里已经做到 0 丢字，Claude 桌面版（Electron）上的效果要靠日常使用确认，见第 7 节。
 5. **网络切换**。上游不可用时新连接失败，恢复后可重连。外部代理的 DIRECT 分流、代理保持在线的切网和 SSH 远程执行超出网关的控制范围。
 6. **底座镜像没有固定版本**（`debian-xfce` 标签会变）。每次构建可能拿到新的 Selkies 和底座，行为可能随之变化。
-7. **不会自动更新。** 启动时不检查镜像，容器里也不自动升级 Claude 桌面版和 Chrome，只有你在桌面点「Update Claude」或运行 `update` 脚本时才升级。这样的升级装在容器层里，重建容器（例如运行 `rebuild`）后会回到镜像里的版本，要再点一次。
+7. **不会自动更新。** 启动时不检查镜像，容器里也不自动升级 Claude 桌面版和 Chrome，只有你在桌面点「Update Claude」或运行 `update` 脚本时才升级。桌面版升级由桌面容器安装签名包，应用只读挂载更新卷。重新打开应用时选择更新卷与镜像中的较新版本。
 8. **Windows 脚本只管理默认实例**，多开请用命令行。macOS（Apple 芯片）是主要测试平台，Windows 脚本在 Windows 11 上实测过。
 9. **有些特征去不掉。** 容器毕竟是 Docker 里的远程桌面：Docker Desktop 的 `linuxkit` 内核、linuxserver 底座的用户名 `abc` 和 `HOME=/config`、Xvfb 和 Selkies 进程、软件渲染的 WebGL，这些都看得出来。它们说明的是"这是 Docker 里的远程桌面"，而不能单独指向 goldcage。另外，项目开源后，镜像里的脚本名（`box-*`、`hostrun`）谁都知道，主动翻文件系统的程序总能认出来。去特征化的目标是：遥测常收集的标识（主机名、machine-id、硬件身份、环境变量、卷名）每台随机、不带项目名，而不是让容器和真机无法区分。
 10. **旧安装的数据卷名还是 `claudebox-home`**，会出现在挂载信息里。想改名需要迁移数据：停止这套 → 新建一个通用名字的卷并把数据复制过去 → 在 env 文件里设置 `DATA_VOLUME` → 启动。`box-check` 会对此报警。
@@ -147,8 +150,8 @@ goldcage 防的是：Claude 和它打开的网页通过常见途径读到宿主�
 **容器启动顺序**（linuxserver 的 s6 初始化）：
 1. `05-locale-proxy`：锁定时区和语言；
 2. `10-identity`：生成或恢复 machine-id 和硬件身份（`/config/.identity`），有 DMI 时写入覆盖层；
-3. `30-user-setup` 准备共享项目目录和终端登录公钥，生成启动器、自启动项和显示设置；开发容器在公钥就绪后启动。
-4. Selkies 启动 `Xvfb :1` 和 XFCE。XFCE 自启动项负责解锁钥匙环、标记启动器为可信、预占几个特殊键码，以及在屏幕尺寸跟着浏览器窗口变化后让桌面按新尺寸重画（`desktop-resize-watch`）。
+3. `30-user-setup` 准备共享项目目录、应用主目录和终端登录公钥，生成启动器、自启动项和显示设置。开发容器与应用容器在各自网关和桌面就绪后启动。
+4. Selkies 启动 `Xvfb :1` 和 XFCE。XFCE 自启动项负责为应用启动独立显示服务、解锁钥匙环、标记启动器为可信、预占几个特殊键码，以及在屏幕尺寸跟着浏览器窗口变化后让桌面按新尺寸重画（`desktop-resize-watch`）。
 
 启动时不运行 `box-update`，也没有定时升级；升级只由用户触发，见上文第 10 节第 7 条。
 

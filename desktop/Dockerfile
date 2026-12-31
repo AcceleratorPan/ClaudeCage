@@ -57,7 +57,7 @@ RUN set -eux; \
     \
     retry apt-get update; \
     # 不装推荐包：Cowork 需要的 QEMU/KVM 在容器里用不了
-    if [ "$WITH_CLAUDE" = 1 ]; then retry env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends claude-desktop; fi; \
+    if [ "$WITH_CLAUDE" = 1 ]; then retry env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends claude-desktop nxagent socat; fi; \
     retry env DEBIAN_FRONTEND=noninteractive apt-get install -y google-chrome-stable \
         || retry env DEBIAN_FRONTEND=noninteractive apt-get install -y chromium; \
     \
@@ -71,6 +71,7 @@ RUN set -eux; \
 RUN test -f /defaults/startwm.sh && mv /defaults/startwm.sh /defaults/startwm.base.sh
 
 COPY root/ /
+LABEL goldcage.claude-desktop="${WITH_CLAUDE}"
 RUN find /custom-cont-init.d /usr/local/bin /defaults/startwm.sh -type f \
         -exec sed -i 's/\r$//' {} + -exec chmod 755 {} + \
     && usermod -G users -s /usr/local/bin/box-shell abc \

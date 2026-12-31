@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>goldcage</title>
-<meta name="claude:search" content="goldcage 项目主页：一个在 Docker 里运行、分开运行 Claude Code 开发环境和 Chrome 桌面 的隔离 Linux 桌面。页面介绍它装了什么、各层怎么隔离、可选的 hostrun 宿主机通道、快速部署步骤和已知限制。酒红底色配黄铜金，头图是关在金丝鸟笼里的橙发角色。类似开源软件的落地页。">
+<meta name="claude:search" content="goldcage 项目主页：一个在 Docker 里运行、分开运行 Claude Desktop、Claude Code 和 Chrome 的隔离 Linux 桌面。页面介绍它装了什么、各层怎么隔离、可选的 hostrun 宿主机通道、快速部署步骤和已知限制。酒红底色配黄铜金，头图是关在金丝鸟笼里的橙发角色。类似开源软件的落地页。">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="description" content="在 Docker 里运行的隔离 Linux 桌面，分开运行 Claude Code 开发环境和 Chrome 桌面；全部流量经宿主机代理，代理断开即断网。源码公开，非商用许可。">
+<meta name="description" content="在 Docker 里运行的隔离 Linux 桌面，分开运行 Claude Desktop、Claude Code 和 Chrome；全部流量经宿主机代理，代理断开即断网。源码公开，非商用许可。">
 <meta property="og:title" content="goldcage">
-<meta property="og:description" content="在 Docker 里运行的隔离 Linux 桌面，分开运行 Claude Code 开发环境和 Chrome 桌面；全部流量经宿主机代理，代理断开即断网。">
+<meta property="og:description" content="在 Docker 里运行的隔离 Linux 桌面，分开运行 Claude Desktop、Claude Code 和 Chrome；全部流量经宿主机代理，代理断开即断网。">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -134,7 +134,7 @@ footer h3{font-size:16px;margin-bottom:6px}
   <div class="copy">
    <h1>goldcage</h1>
    <p class="sub">在本机浏览器中使用隔离的 Linux 桌面</p>
-   <p class="lead">在浏览器里打开 <code>127.0.0.1:3000</code>，使用独立的 Linux 桌面。Claude Code 在单独的开发容器里运行，可以用 sudo 安装工具。桌面和开发环境分别通过网关联网。</p>
+   <p class="lead">在浏览器里打开 <code>127.0.0.1:3000</code>，使用独立的 Linux 桌面。Claude Code 在单独的开发容器里运行，可以用 sudo 安装工具。桌面、Claude Desktop 和开发环境分别通过各自网关联入同一个代理。</p>
    <div class="cta">
     <a class="btn main" href="#start">快速开始</a>
    </div>
@@ -154,7 +154,7 @@ footer h3{font-size:16px;margin-bottom:6px}
 <section class="band" id="inside">
  <div class="wrap">
   <h2>笼子里有什么</h2>
-  <p class="lead">默认提供 Claude Code 和 Chrome。开发主目录与桌面资料分别保存，项目通过 Workspace 共享。</p>
+  <p class="lead">默认提供 Claude Desktop、Claude Code 和 Chrome。三者的资料分别保存，项目通过 Workspace 共享。</p>
   <div class="apps" id="apps"></div>
  </div>
 </section>
@@ -162,8 +162,8 @@ footer h3{font-size:16px;margin-bottom:6px}
 <section class="arch band" id="isolation">
  <div class="wrap">
   <h2>笼子怎么关</h2>
-  <p class="lead">桌面和开发容器各自使用独立的网络空间。只有 relay 接入 Docker 网桥，负责转发本机桌面和指定的代理连接。</p>
-  <div class="dia" role="img" aria-label="桌面和开发容器分别使用 net 和 devnet 两个网关，通过 relay 转发">
+  <p class="lead">桌面、应用和开发容器各自使用独立的网络空间。只有 relay 接入 Docker 网桥，负责转发本机桌面和指定的代理连接。</p>
+  <div class="dia" role="img" aria-label="桌面、应用和开发容器分别使用 net 和 devnet 两个网关，通过 relay 转发">
    <div class="tag">你的电脑（宿主机）</div>
    <div class="host">
     <div class="side">
@@ -176,17 +176,17 @@ footer h3{font-size:16px;margin-bottom:6px}
      <div class="boxes">
       <div class="ctr">
        <h3>网络转发</h3>
-       <ul><li>net 和 devnet 各自运行 TUN</li><li>DNS 走 DoH，经代理查询</li><li>relay 发布 127.0.0.1:3000</li></ul>
+       <ul><li>三个网关各自运行 TUN</li><li>DNS 走 DoH，经代理查询</li><li>relay 发布 127.0.0.1:3000</li></ul>
       </div>
       <div class="ctr desk">
-       <h3>桌面和开发容器</h3>
-       <ul><li>desktop 运行 XFCE、Chrome 和剪贴板</li><li>dev 运行终端、Claude Code 和 sudo</li><li>共享项目目录 ~/Workspace</li></ul>
+       <h3>桌面、应用和开发容器</h3>
+       <ul><li>desktop 运行 XFCE、Chrome 和剪贴板</li><li>dev 运行终端、Claude Code 和 sudo</li><li>app 运行 Claude Desktop</li></ul>
       </div>
      </div>
     </div>
    </div>
    <div class="flow">
-    <div>桌面和开发容器 → 各自的网关 → relay → SOCKS5 代理 → 互联网</div>
+    <div>桌面、应用和开发容器 → 各自的网关 → relay → SOCKS5 代理 → 互联网</div>
     <div>你在浏览器里的键盘鼠标 → Selkies → 桌面；画面以视频流推回浏览器</div>
    </div>
   </div>
@@ -199,7 +199,7 @@ footer h3{font-size:16px;margin-bottom:6px}
   <div class="copy">
    <h2>项目文件怎样共享</h2>
    <p class="lead">在终端使用 <code>~/Workspace</code> 访问项目。开发容器只挂载这个子目录。桌面资料、主机路径和同步记录保存在外面。</p>
-   <p class="lead">Mac 独立部署启用同步时，接收端按自己的时钟写入文件。内容有变化时，即使文件大小和修改时间相同，也会同步。</p>
+   <p class="lead">在 Mac 上双击 <b>Cage 同步.command</b>，执行一次双向同步。文件保留原始修改时刻，各地按自己的时区显示。开机和关机不自动同步。</p>
    <p class="warn">可选的 hostrun 仅供桌面环境使用，默认关闭。开发容器没有通往主机的 SSH 转发。</p>
   </div>
  </div>
@@ -241,11 +241,11 @@ footer h3{font-size:16px;margin-bottom:6px}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
 const apps=[
- ["Claude 桌面版","默认关闭。开启后使用桌面账号的权限，可访问图形会话。"],
+ ["Claude 桌面版","官方客户端在独立容器中运行，有自己的登录资料和浏览器。可访问虚拟桌面的文本剪贴板。"],
  ["Claude Code","在开发容器使用 sudo 安装工具，无权访问桌面剪贴板或代理凭据。"],
  ["Chrome","默认使用英文，禁用偏好同步。Claude in Chrome 扩展默认关闭。"],
  ["Claude Duet","桌面集成可选的网页应用入口。"],
- ["一键升级","使用桌面图标 Update Claude 或主机的 update 脚本，可更新桌面版、命令行版、Chrome 和插件。"],
+ ["一键升级","使用桌面图标 Update Claude 或主机的 update 脚本，可更新桌面版、命令行版和 Chrome。"],
  ["多语言输入","各地区默认使用英文键盘。东京、首尔和新加坡还可切换日语、韩语和拼音输入法。"],
  ["跨机复制粘贴","桌面复制后可直接在主机粘贴。从主机送入文字时，点右侧粘贴按钮再粘贴，桌面剪贴板保持原样。"],
  ["一机多开","双击 new-instance 新建一套：独立的端口、数据卷和身份，可以各登录一个账号，各走各的代理端口。"]
@@ -255,7 +255,7 @@ document.getElementById("apps").innerHTML=apps.map(([t,d])=>`<div class="app"><h
 const layers=[
  ["网络",["全部流量走 sing-box TUN，再经宿主机 SOCKS5 代理出去","DNS 被劫持到经代理的 DoH，只查 IPv4","没有直连出口，代理一断就断网","Chrome 的 WebRTC 受策略与本地扩展限制"]],
  ["环境",["从五个地区方案中选择时区和地区格式","系统和浏览器均首选英文","每台随机生成主机名、硬件身份和 machine-id，像真实商用电脑","桌面程序看不到容器配置的环境变量","看不到 Wi‑Fi、蓝牙和真机 DMI"]],
- ["权限",["不挂载 docker.sock","开发容器没有网络或系统管理能力","开发容器的 root 不能访问桌面剪贴板、网关配置和同步记录"]],
+ ["权限",["不挂载 docker.sock","应用容器禁止提权，开发容器可用 sudo 安装工具","开发容器的 root 不能访问桌面剪贴板、网关配置和同步记录"]],
  ["数据",["登录状态、Chrome 资料、Claude Code 存在 external 数据卷","docker compose down -v 也删不掉","rebuild 脚本重建前自动备份，失败自动回滚"]]
 ];
 document.getElementById("layers").innerHTML=layers.map(([t,l])=>`<div><h3>${esc(t)}</h3><ul>${l.map(x=>`<li>${esc(x)}</li>`).join("")}</ul></div>`).join("");

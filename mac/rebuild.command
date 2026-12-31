@@ -71,8 +71,8 @@ fi
 for volume in "${VOL}" "${VOL}-dev"; do
   docker volume create "$volume" >/dev/null || fail "无法创建数据卷 $volume"
 done
-log "2/6 停止桌面和开发容器（网关容器不动）"
-cur stop dev desktop || fail "停止容器失败"
+log "2/6 停止桌面、应用和开发容器"
+cur stop dev app desktop || fail "停止容器失败"
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 for volume in "${VOL}" "${VOL}-dev"; do
@@ -82,7 +82,7 @@ for volume in "${VOL}" "${VOL}-dev"; do
         czf "/bak/$(basename "${BAK}")" -C /src . \
      || ! tar tzf "${BAK}" >/dev/null 2>&1; then
     log "备份失败，按原样启动回去，不重建"
-    cur start desktop dev
+    cur start desktop app dev
     fail "备份失败（${BAK}），容器已按原样启动"
   fi
   log "备份完成：$(du -h "${BAK}" | cut -f1)"
